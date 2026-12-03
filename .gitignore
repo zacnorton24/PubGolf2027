@@ -2,3 +2,5 @@
 node_modules/
 .playwright-mcp/
 
+# SQL containing passwords - repo is public
+supabase/**/*password*.sql

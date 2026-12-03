@@ -15,7 +15,16 @@ Course guide, live leaderboard, and referee scorecard for pub golf night. It's a
 | `course.js` | Hole data, hole detail popup, tab switching |
 | `app.js` | Supabase sign-in, live data, leaderboard, scorecard |
 | `config.js` | Supabase URL, publishable key, and the two account emails |
-| `supabase/migrations/` | Database schema (tables, row level security, seed teams) |
+| `supabase/migrations/` | Every database change as numbered SQL (see below) |
+
+## Database changes
+
+Each change is a numbered file in `supabase/migrations/`, run by hand in Supabase → SQL Editor:
+
+- `NNN_name.sql` makes the change. A note at the top says why.
+- `NNN_name.rollback.sql` undoes it.
+
+Numbers only go up. Never re-run a file that has already been applied. Files with `password` in the name stay out of git because the repo is public. They exist only on the machine that made them.
 
 ## Accounts
 
