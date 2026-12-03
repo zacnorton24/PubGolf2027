@@ -451,3 +451,7 @@ body {
   .stepper-row button { width: 32px; }
   .mg-player { grid-template-columns: 1fr 92px 36px; }
 }
+
+/* ── HOLE 9 DRINK PICK ── */
+.drink-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--final-bg); border: 1.5px solid var(--final-border); color: var(--final-text); border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; font-size: 0.85rem; }
+.drink-pick strong { color: var(--final-text); }
