@@ -21,8 +21,8 @@ Course guide, live leaderboard, and referee scorecard for pub golf night. It's a
 
 There are two accounts in Supabase → Authentication → Users:
 
-- `pubgolf-players@example.com`: the shared player login
-- `pubgolf-referee@example.com`: the referee login (listed in `public.referees`, so only this account can write)
+- `player@pubgolf.com`: the shared player login
+- `referee@pubgolf.com`: the referee login (listed in `public.referees`, so only this account can write)
 
 Change a password from the Supabase dashboard. Passwords are never stored in this repo.
 
