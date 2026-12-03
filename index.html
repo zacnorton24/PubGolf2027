@@ -4,6 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>⛳ Greenville Pub Golf 2026</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -124,10 +125,12 @@
 
 <!-- ══════════ MAP ══════════ -->
 <div class="section" id="tab-map">
-  <p class="hint">Tap any stop to see full details</p>
-  <div class="map-wrap">
-    <div class="map-header">Greenville NC · 9-Hole Course Route</div>
-    <div id="map-route"></div>
+  <p class="hint">Swipe the cards or tap a pin to follow the route. Opens on the latest hole with scores.</p>
+  <div class="course-map" id="course-map"></div>
+  <div class="map-nav">
+    <button class="map-step" id="map-prev" aria-label="Previous hole">‹</button>
+    <div class="map-strip" id="map-strip"></div>
+    <button class="map-step" id="map-next" aria-label="Next hole">›</button>
   </div>
 </div>
 
@@ -245,6 +248,7 @@
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
 <script src="config.js"></script>
 <script src="course.js"></script>
 <script src="app.js"></script>

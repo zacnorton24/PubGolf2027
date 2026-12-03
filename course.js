@@ -29,4 +29,5 @@ function showTab(name, btn) {
   document.getElementById('tab-' + name).classList.add('active');
   btn.classList.add('active');
   window.scrollTo(0,0);
+  if (name === 'map' && typeof onMapShown === 'function') onMapShown();
 }

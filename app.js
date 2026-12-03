@@ -257,20 +257,150 @@ function renderCourse() {
   }).join('');
 }
 
-function renderMap() {
-  $('map-route').innerHTML = state.holes.map((h, i) => {
-    const final = h.number === 9;
-    const connector = i === 0 ? '' : `<div class="v-connector"><div class="v-line${final ? ' final' : ''}"></div></div>`;
-    return `${connector}
-      <div class="pin${final ? ' final' : ''}" onclick="openModal(${h.number})">
-        <div class="pin-circle">${h.number}</div>
-        <div class="pin-info">
-          <div class="pin-name">${esc(h.name)}</div>
-          <div class="pin-addr">${esc(h.address)}</div>
-        </div>
-      </div>`;
-  }).join('');
+/* ── MAP ── */
+
+let courseMap = null;
+const mapLayers = { markers: new Map(), route: null, leg: null };
+let mapHole = null;      // hole the map is focused on
+let mapStripKey = '';    // skip rebuilding the cards when nothing about them changed
+
+const locatedHoles = () => state.holes.filter((h) => h.lat != null && h.lng != null);
+
+// The map opens on the furthest hole anyone has a score on.
+function lastScoredHole() {
+  let last = 0;
+  state.scores.forEach((s) => { last = Math.max(last, s.hole); });
+  state.teamScores.forEach((s) => { last = Math.max(last, s.hole); });
+  return last || 1;
 }
+
+const pinIcon = (h, active) => L.divIcon({
+  className: '',
+  html: `<div class="map-pin${h.number === 9 ? ' final' : ''}${active ? ' active' : ''}">${h.number}</div>`,
+  iconSize: [34, 34],
+  iconAnchor: [17, 17],
+});
+
+function renderMap() {
+  renderMapStrip();
+  const pts = locatedHoles();
+  $('course-map').hidden = typeof L === 'undefined' || !pts.length;
+  if ($('course-map').hidden) return;
+
+  if (!courseMap) {
+    courseMap = L.map('course-map', { scrollWheelZoom: false });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', {
+      maxZoom: 19,
+      attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
+    }).addTo(courseMap);
+    courseMap.fitBounds(L.latLngBounds(pts.map((h) => [h.lat, h.lng])), { padding: [30, 30] });
+  }
+
+  const line = pts.map((h) => [h.lat, h.lng]);
+  if (mapLayers.route) mapLayers.route.setLatLngs(line);
+  else mapLayers.route = L.polyline(line, { color: '#1e4d2b', weight: 3, dashArray: '1 9', lineCap: 'round' }).addTo(courseMap);
+
+  const seen = new Set();
+  pts.forEach((h) => {
+    seen.add(h.number);
+    const icon = pinIcon(h, h.number === mapHole);
+    const existing = mapLayers.markers.get(h.number);
+    if (existing) { existing.setLatLng([h.lat, h.lng]); existing.setIcon(icon); return; }
+    const marker = L.marker([h.lat, h.lng], { icon, title: `Hole ${h.number}: ${h.name}` })
+      .addTo(courseMap)
+      .on('click', () => focusHole(h.number, true));
+    mapLayers.markers.set(h.number, marker);
+  });
+  mapLayers.markers.forEach((m, n) => { if (!seen.has(n)) { m.remove(); mapLayers.markers.delete(n); } });
+  if (mapHole) drawLeg(mapHole);
+}
+
+// Highlights the walk from the previous hole to the focused one.
+function drawLeg(n) {
+  const from = holeByNumber(n - 1);
+  const to = holeByNumber(n);
+  const line = from && to && from.lat != null && to.lat != null ? [[from.lat, from.lng], [to.lat, to.lng]] : [];
+  if (mapLayers.leg) mapLayers.leg.setLatLngs(line);
+  else if (courseMap) mapLayers.leg = L.polyline(line, { color: '#c07830', weight: 5, dashArray: '1 10', lineCap: 'round' }).addTo(courseMap);
+}
+
+function renderMapStrip() {
+  const key = JSON.stringify(state.holes.map((h) => [h.number, h.name, h.address, h.drink]));
+  if (key === mapStripKey) return;
+  mapStripKey = key;
+  $('map-strip').innerHTML = state.holes.map((h) => `
+    <div class="map-card${h.number === 9 ? ' final' : ''}${h.number === mapHole ? ' active' : ''}" data-map-hole="${h.number}">
+      <div class="map-card-top"><span class="map-card-num">${h.number}</span>Hole ${h.number} of 9</div>
+      <div class="map-card-name">${esc(h.name)}</div>
+      <div class="map-card-addr">${esc(h.address)}</div>
+      <div class="map-card-drink">🍺 ${esc(h.drink)}</div>
+      <div class="map-card-actions">
+        <a class="map-card-link" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.address)}" target="_blank" rel="noopener">Directions</a>
+        <button class="map-card-link" data-details="${h.number}">Details</button>
+      </div>
+    </div>`).join('');
+  if (mapHole) scrollStripTo(mapHole, false);
+}
+
+function scrollStripTo(n, smooth) {
+  const card = document.querySelector(`.map-card[data-map-hole="${n}"]`);
+  if (!card) return;
+  const strip = $('map-strip');
+  strip.scrollTo({ left: card.offsetLeft - (strip.clientWidth - card.clientWidth) / 2, behavior: smooth ? 'smooth' : 'auto' });
+}
+
+function focusHole(n, scrollCard) {
+  const h = holeByNumber(n);
+  if (!h) return;
+  mapHole = n;
+  if (scrollCard) scrollStripTo(n, true);
+  document.querySelectorAll('.map-card').forEach((c) => c.classList.toggle('active', Number(c.dataset.mapHole) === n));
+  $('map-prev').disabled = n <= 1;
+  $('map-next').disabled = n >= state.holes.length;
+  if (!courseMap) return;
+  mapLayers.markers.forEach((m, num) => {
+    const mh = holeByNumber(num);
+    if (mh) m.setIcon(pinIcon(mh, num === n));
+    m.setZIndexOffset(num === n ? 1000 : 0);
+  });
+  drawLeg(n);
+  if (h.lat != null) courseMap.flyTo([h.lat, h.lng], 17, { duration: 0.6 });
+}
+
+// Called by showTab: a map built while its tab was hidden has no size until now.
+function onMapShown() {
+  renderMap();
+  requestAnimationFrame(() => {
+    if (courseMap) courseMap.invalidateSize();
+    focusHole(lastScoredHole(), true);
+  });
+}
+
+let stripScrollTimer = null;
+$('map-strip').addEventListener('scroll', () => {
+  clearTimeout(stripScrollTimer);
+  stripScrollTimer = setTimeout(() => {
+    const strip = $('map-strip');
+    const middle = strip.scrollLeft + strip.clientWidth / 2;
+    let nearest = null;
+    let best = Infinity;
+    strip.querySelectorAll('.map-card').forEach((c) => {
+      const d = Math.abs(c.offsetLeft + c.clientWidth / 2 - middle);
+      if (d < best) { best = d; nearest = Number(c.dataset.mapHole); }
+    });
+    if (nearest && nearest !== mapHole) focusHole(nearest, false);
+  }, 120);
+});
+
+$('map-strip').addEventListener('click', (e) => {
+  const details = e.target.closest('[data-details]');
+  if (details) return openModal(Number(details.dataset.details));
+  const card = e.target.closest('[data-map-hole]');
+  if (card && Number(card.dataset.mapHole) !== mapHole) focusHole(Number(card.dataset.mapHole), true);
+});
+
+$('map-prev').addEventListener('click', () => focusHole(Math.max(1, (mapHole || 1) - 1), true));
+$('map-next').addEventListener('click', () => focusHole(Math.min(state.holes.length, (mapHole || 1) + 1), true));
 
 function renderRulesHoles() {
   $('rules-holes').innerHTML = state.holes.map((h) => `
@@ -526,6 +656,16 @@ async function saveHole(e) {
   if (!fields.name) return;
   const note = $('hf-note').value.trim();
 
+  // New address → move the map pin. Skipped if the lat/lng columns don't exist yet.
+  const prev = holeByNumber(number);
+  let pinMissed = false;
+  if (prev && 'lat' in prev && fields.address !== prev.address) {
+    setSaveStatus('Finding on map…');
+    const spot = await geocode(fields.address);
+    if (spot) Object.assign(fields, spot);
+    else pinMissed = true;
+  }
+
   state.holes = state.holes.map((h) => (h.number === number ? { ...h, ...fields } : h));
   state.notes.set(number, note);
   state.editingHole = false;
@@ -537,8 +677,20 @@ async function saveHole(e) {
     sb.from('hole_notes').upsert({ hole: number, note }),
   ]);
   const error = h.error || n.error;
-  setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+  setSaveStatus(error ? SAVE_ERROR : pinMissed ? 'Saved ✓ (address not found on map, pin not moved)' : 'Saved ✓', !!error);
   if (error) loadMeta();
+}
+
+// OpenStreetMap's free geocoder; fine for the odd referee edit.
+async function geocode(address) {
+  try {
+    const q = /greenville/i.test(address) ? address : `${address}, Greenville NC`;
+    const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`);
+    const [hit] = await res.json();
+    return hit ? { lat: Number(hit.lat), lng: Number(hit.lon) } : null;
+  } catch {
+    return null;
+  }
 }
 
 // Writes from the Manage tab: apply locally, save, reload on failure.

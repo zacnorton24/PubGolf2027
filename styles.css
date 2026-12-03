@@ -492,3 +492,24 @@ body {
 @media (max-width: 500px) { .track-chips { grid-template-columns: 1fr 1fr; } }
 .track-table th, .track-table td { padding: 9px 6px; }
 .track-table td.bar { max-width: 110px; }
+
+/* ── COURSE MAP ── */
+.course-map { position: relative; isolation: isolate; height: 340px; border: 1.5px solid var(--border); border-radius: 12px; overflow: hidden; background: var(--green-pale); }
+.map-pin { width: 34px; height: 34px; border-radius: 50%; background: var(--green-dark); color: var(--white); border: 2.5px solid var(--white); box-shadow: 0 2px 8px rgba(0,0,0,0.3); display: flex; align-items: center; justify-content: center; font: 700 0.9rem 'Inter', sans-serif; transition: transform 0.2s; }
+.map-pin.final { background: #8a5010; }
+.map-pin.active { background: #c07830; transform: scale(1.25); }
+.map-nav { display: grid; grid-template-columns: 32px 1fr 32px; gap: 6px; align-items: center; margin-top: 12px; }
+.map-step { height: 44px; border-radius: 10px; border: 1.5px solid var(--border); background: var(--white); color: var(--green-dark); font: 700 1.4rem 'Inter', sans-serif; cursor: pointer; }
+.map-step:disabled { opacity: 0.35; cursor: default; }
+.map-strip { position: relative; display: flex; gap: 10px; overflow-x: auto; scroll-snap-type: x mandatory; scrollbar-width: none; padding: 4px 2px; }
+.map-strip::-webkit-scrollbar { display: none; }
+.map-card { flex: 0 0 88%; scroll-snap-align: center; background: var(--white); border: 1.5px solid var(--border); border-radius: 10px; padding: 12px 14px; cursor: pointer; }
+.map-card.active { border-color: #c07830; box-shadow: 0 4px 14px rgba(160,100,0,0.12); }
+.map-card-top { display: flex; align-items: center; gap: 8px; font-size: 0.62rem; font-weight: 700; letter-spacing: 2px; color: var(--text-light); text-transform: uppercase; }
+.map-card-num { width: 22px; height: 22px; border-radius: 50%; background: var(--green-dark); color: var(--white); display: inline-flex; align-items: center; justify-content: center; letter-spacing: 0; font-size: 0.7rem; }
+.map-card.active .map-card-num { background: #c07830; }
+.map-card-name { font-family: 'Playfair Display', serif; font-size: 1.1rem; color: var(--text-dark); margin-top: 6px; }
+.map-card-addr { font-size: 0.75rem; color: var(--text-light); margin-top: 2px; }
+.map-card-drink { font-size: 0.82rem; font-weight: 600; color: var(--green-mid); margin-top: 6px; }
+.map-card-actions { display: flex; gap: 8px; margin-top: 10px; }
+.map-card-link { flex: 1; text-align: center; padding: 8px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--green-faint); color: var(--green-dark); font: 600 0.8rem 'Inter', sans-serif; text-decoration: none; cursor: pointer; }
