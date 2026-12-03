@@ -50,6 +50,7 @@
 <!-- NAV -->
 <div class="nav-tabs">
   <button class="nav-tab active" onclick="showTab('leaderboard',this)">🏆 Leaderboard</button>
+  <button class="nav-tab" onclick="showTab('tracking',this)">📈 Tracking</button>
   <button class="nav-tab" id="scorecard-tab" onclick="showTab('scorecard',this)" hidden>📝 Scorecard</button>
   <button class="nav-tab" id="manage-tab" onclick="showTab('manage',this)" hidden>⚙️ Manage</button>
   <button class="nav-tab" onclick="showTab('course',this)">⛳ Course</button>
@@ -70,6 +71,23 @@
   <div class="divider"></div>
   <div class="section-title">Hole by Hole</div>
   <div class="table-scroll"><table class="hole-table" id="hole-table"></table></div>
+</div>
+
+<!-- ══════════ TRACKING ══════════ -->
+<div class="section" id="tab-tracking">
+  <div class="section-title-row">
+    <div class="section-title" id="tracking-title">Tracking</div>
+    <button class="back-btn" id="tracking-back" hidden>← All teams</button>
+  </div>
+  <p class="hint" id="tracking-hint"></p>
+  <div class="chart-card">
+    <div class="chart-wrap"><canvas id="tracking-chart" role="img" aria-label="Running score after each hole"></canvas></div>
+    <div class="chart-empty" id="tracking-empty">No scores yet. Lines appear as Tolson enters scores.</div>
+  </div>
+  <p class="chart-note" id="tracking-note"></p>
+  <div id="tracking-detail"></div>
+  <div class="section-title track-players-title">Players</div>
+  <div id="tracking-players"></div>
 </div>
 
 <!-- ══════════ SCORECARD (referee) ══════════ -->
@@ -226,6 +244,7 @@
 </div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="config.js"></script>
 <script src="course.js"></script>
 <script src="app.js"></script>

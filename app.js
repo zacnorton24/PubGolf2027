@@ -16,6 +16,7 @@ const state = {
   teamScores: new Map(),  // "teamId:hole" -> { team_id, hole, strokes }
   hole: 1,
   editingHole: false,
+  trackPlayer: null,      // player id shown on the Tracking tab, or null for all teams
   channel: null,
 };
 
@@ -215,6 +216,10 @@ const drinkPickBanner = () => {
 };
 
 const teamDot = (team) => `<span class="team-dot" style="background:${esc(team.color)}"></span>`;
+// Profile photo, or a blank profile picture for players without one.
+const avatar = (p, extraClass = '') => p.photo_url
+  ? `<img class="avatar${extraClass}" src="${esc(p.photo_url)}" alt="">`
+  : `<span class="avatar avatar-blank${extraClass}" aria-hidden="true"></span>`;
 const playerNames = (teamId) => playersOf(teamId).map((p) => esc(p.name)).join(', ');
 
 /* ── RENDER ── */
@@ -226,6 +231,7 @@ function renderAll() {
   renderLeaderboard();
   renderHoleTable();
   renderTeams();
+  renderTracking();
   if (state.isReferee) {
     renderScorecard();
     renderManage();
@@ -304,7 +310,7 @@ function renderHoleTable() {
 
 function renderTeams() {
   $('teams-grid').innerHTML = state.teams.map((t) => {
-    const names = playersOf(t.id).map((p) => `<span${p.name.startsWith('Player ') ? ' class="tbd"' : ''}>${esc(p.name)}</span>`);
+    const names = playersOf(t.id).map((p) => `<div class="player-line">${avatar(p)}<span${p.name.startsWith('Player ') ? ' class="tbd"' : ''}>${esc(p.name)}</span></div>`);
     return `<div class="team-card"><div class="team-number">${teamDot(t)}${esc(t.name)}</div><div class="team-names">${names.join('')}</div></div>`;
   }).join('');
   $('teams-hint').textContent = `${state.teams.length} teams · ${state.players.length} players · 9 holes · one champion`;
@@ -330,7 +336,7 @@ function renderScorecard() {
       const s = scoreOf(p.id, state.hole);
       return `
         <div class="sc-player">
-          <span class="sc-name">${esc(p.name)}</span>
+          <span class="sc-name">${avatar(p, ' avatar-sm')}<span class="sc-name-text">${esc(p.name)}</span></span>
           ${stepper('Strokes', `data-player="${p.id}" data-field="strokes"`, s ? s.strokes : 0, '')}
           ${stepper('Penalty', `data-player="${p.id}" data-field="penalties"`, s ? s.penalties : 0, ' pen')}
         </div>`;
@@ -419,6 +425,7 @@ function renderManage(force = false) {
   root.innerHTML = state.teams.map((t) => {
     const players = playersOf(t.id).map((p) => `
       <div class="mg-player">
+        ${avatar(p, ' avatar-sm')}
         <input class="field mg-player-name" data-player-name="${p.id}" value="${esc(p.name)}" aria-label="Player name">
         <select class="field mg-move" data-move="${p.id}" aria-label="Move ${esc(p.name)} to team">
           ${state.teams.map((o) => `<option value="${o.id}"${o.id === t.id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}
@@ -635,4 +642,182 @@ $('manage').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
   if (e.target.dataset.addInput) { e.preventDefault(); addPlayer(Number(e.target.dataset.addInput)); }
   else if (e.target.matches('input')) e.target.blur(); // commits name edits via change
+});
+
+/* ── TRACKING ── */
+
+// Validated categorical palette (dataviz default), assigned by team order so a
+// team keeps its line colour. Team colours themselves can be white, so they
+// only appear as the dot beside the name.
+const SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+let trackingChart = null;
+
+function runningTotals(perHole) {
+  let sum = 0;
+  return perHole.map((v) => (v === null ? null : (sum += v)));
+}
+
+const teamHoleSeries = (teamId) => HOLE_NUMBERS.map((h) => teamHoleTotal(teamId, h));
+const playerHoleSeries = (playerId) => HOLE_NUMBERS.map((h) => {
+  const s = scoreOf(playerId, h);
+  return s ? pointsOf(s) : null;
+});
+const playerTotal = (playerId) => playerHoleSeries(playerId).reduce((sum, v) => sum + (v ?? 0), 0);
+
+// Names each line at its last point, so identity never relies on colour alone.
+const endLabels = {
+  id: 'endLabels',
+  afterDatasetsDraw(chart) {
+    const { ctx } = chart;
+    ctx.save();
+    ctx.font = '600 11px Inter, sans-serif';
+    ctx.fillStyle = '#1a2e1e';
+    ctx.textBaseline = 'middle';
+    const labels = [];
+    chart.data.datasets.forEach((ds, i) => {
+      const meta = chart.getDatasetMeta(i);
+      if (meta.hidden) return;
+      const last = ds.data.reduce((idx, v, j) => (v === null ? idx : j), -1);
+      if (last < 0) return;
+      const pt = meta.data[last];
+      labels.push({ text: ds.label, x: pt.x + 9, y: pt.y });
+    });
+    // Close scores put line ends on top of each other; push labels apart.
+    labels.sort((a, b) => a.y - b.y).forEach((l, i, all) => {
+      if (i > 0 && l.y < all[i - 1].y + 13) l.y = all[i - 1].y + 13;
+      ctx.fillText(l.text, l.x, l.y);
+    });
+    ctx.restore();
+  },
+};
+
+function lineDataset(label, data, color) {
+  return {
+    label, data,
+    borderColor: color, backgroundColor: color,
+    borderWidth: 2, tension: 0, spanGaps: true,
+    pointRadius: 4, pointHoverRadius: 6,
+    pointBorderColor: '#ffffff', pointBorderWidth: 2,
+  };
+}
+
+function renderTracking() {
+  const player = state.players.find((p) => p.id === state.trackPlayer);
+  if (state.trackPlayer && !player) state.trackPlayer = null;
+
+  $('tracking-back').hidden = !player;
+  $('tracking-title').textContent = player ? `Tracking · ${player.name}` : 'Tracking';
+  $('tracking-hint').textContent = player
+    ? 'Strokes + penalties on each hole, and the running total.'
+    : 'Each team\'s running total after every hole. Tap a player to see their scores.';
+  $('tracking-note').textContent = player
+    ? 'Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
+    : 'Lines count strokes, penalties and team strokes. Lifeline −5 and DQ +50 show on the leaderboard total. For the numbers, see Leaderboard → Hole by Hole.';
+
+  const datasets = player
+    ? [
+        lineDataset('Total', runningTotals(playerHoleSeries(player.id)), SERIES_COLORS[0]),
+        lineDataset('Hole', playerHoleSeries(player.id), SERIES_COLORS[1]),
+      ]
+    : state.teams.map((t, i) => lineDataset(t.name, runningTotals(teamHoleSeries(t.id)), SERIES_COLORS[i % SERIES_COLORS.length]));
+
+  const anyData = datasets.some((d) => d.data.some((v) => v !== null));
+  $('tracking-empty').hidden = anyData;
+  drawTrackingChart(datasets);
+  renderTrackingDetail(player);
+  renderTrackingPlayers();
+}
+
+function drawTrackingChart(datasets) {
+  if (typeof Chart === 'undefined') return; // chart library failed to load; tables still work
+  if (trackingChart) {
+    trackingChart.data.datasets = datasets;
+    trackingChart.update('none');
+    return;
+  }
+  Chart.defaults.font.family = 'Inter, sans-serif';
+  Chart.defaults.color = '#6a8a72';
+  trackingChart = new Chart($('tracking-chart'), {
+    type: 'line',
+    data: { labels: HOLE_NUMBERS.map(String), datasets },
+    plugins: [endLabels],
+    options: {
+      maintainAspectRatio: false,
+      animation: false,
+      layout: { padding: { right: 64, top: 8 } },
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, color: '#3a5a42' } },
+        tooltip: {
+          callbacks: {
+            title: (items) => {
+              const h = holeByNumber(Number(items[0].label));
+              return `Hole ${items[0].label}${h ? ` · ${h.name}` : ''}`;
+            },
+          },
+        },
+      },
+      scales: {
+        x: { title: { display: true, text: 'Hole' }, grid: { display: false } },
+        y: { beginAtZero: true, title: { display: true, text: 'Strokes' }, ticks: { precision: 0 }, grid: { color: '#e6efe8' }, border: { display: false } },
+      },
+    },
+  });
+}
+
+function renderTrackingDetail(player) {
+  if (!player) { $('tracking-detail').innerHTML = ''; return; }
+  const team = state.teams.find((t) => t.id === player.team_id);
+  let running = 0;
+  const rows = HOLE_NUMBERS.map((h) => {
+    const s = scoreOf(player.id, h);
+    const hole = holeByNumber(h);
+    if (s) running += pointsOf(s);
+    return `<tr>
+      <td>${h}</td><td class="bar">${hole ? esc(hole.name) : ''}</td>
+      <td>${s ? s.strokes : '<span class="blank">·</span>'}</td>
+      <td>${s ? s.penalties : '<span class="blank">·</span>'}</td>
+      <td class="tot">${s ? pointsOf(s) : '<span class="blank">·</span>'}</td>
+      <td>${s ? running : '<span class="blank">·</span>'}</td>
+    </tr>`;
+  }).join('');
+  $('tracking-detail').innerHTML = `
+    <div class="track-profile">
+      ${avatar(player, ' avatar-lg')}
+      <div>
+        <div class="track-name">${esc(player.name)}</div>
+        <div class="track-team">${team ? `${teamDot(team)}${esc(team.name)}` : ''}</div>
+      </div>
+      <div class="track-total"><span>Total</span>${playerTotal(player.id)}</div>
+    </div>
+    <div class="table-scroll"><table class="hole-table track-table">
+      <tr><th>#</th><th>Bar</th><th>Strokes</th><th>Pen.</th><th>Score</th><th>Total</th></tr>
+      ${rows}
+    </table></div>`;
+}
+
+function renderTrackingPlayers() {
+  $('tracking-players').innerHTML = state.teams.map((t) => `
+    <div class="track-group">
+      <div class="track-group-title">${teamDot(t)}${esc(t.name)}</div>
+      <div class="track-chips">
+        ${playersOf(t.id).map((p) => `
+          <button class="track-player${p.id === state.trackPlayer ? ' active' : ''}" data-track="${p.id}">
+            ${avatar(p, ' avatar-sm')}<span class="track-player-name">${esc(p.name)}</span><span class="track-player-total">${playerTotal(p.id)}</span>
+          </button>`).join('')}
+      </div>
+    </div>`).join('');
+}
+
+$('tracking-players').addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-track]');
+  if (!btn) return;
+  state.trackPlayer = Number(btn.dataset.track);
+  renderTracking();
+  $('tab-tracking').scrollIntoView({ behavior: 'smooth' });
+});
+
+$('tracking-back').addEventListener('click', () => {
+  state.trackPlayer = null;
+  renderTracking();
 });

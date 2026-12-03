@@ -455,3 +455,40 @@ body {
 /* ── HOLE 9 DRINK PICK ── */
 .drink-pick { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; background: var(--final-bg); border: 1.5px solid var(--final-border); color: var(--final-text); border-radius: 10px; padding: 10px 14px; margin: 8px 0 12px; font-size: 0.85rem; }
 .drink-pick strong { color: var(--final-text); }
+
+/* ── PLAYER PHOTOS ── */
+.avatar { width: 32px; height: 32px; border-radius: 50%; object-fit: cover; object-position: center 30%; flex-shrink: 0; border: 1.5px solid var(--border); background: var(--green-pale); display: inline-block; }
+.avatar-blank { background: var(--green-pale) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Ccircle cx='16' cy='12' r='6' fill='%23a3c4ab'/%3E%3Cpath d='M4 30c1.5-7 6.5-10 12-10s10.5 3 12 10' fill='%23a3c4ab'/%3E%3C/svg%3E") center / 100% no-repeat; }
+.avatar-sm { width: 30px; height: 30px; }
+.avatar-lg { width: 64px; height: 64px; border-width: 2px; }
+.team-names .player-line { display: flex; align-items: center; gap: 8px; margin-bottom: 6px; }
+.team-names .player-line span:not(.avatar) { display: inline; }
+.sc-name { display: flex; align-items: center; gap: 8px; }
+.sc-name-text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.mg-player { grid-template-columns: 30px 1fr 110px 36px; }
+@media (max-width: 500px) { .mg-player { grid-template-columns: 30px 1fr 88px 36px; } }
+
+/* ── TRACKING ── */
+.back-btn { background: none; border: 1.5px solid var(--border); border-radius: 14px; padding: 5px 12px; font: 600 0.75rem 'Inter', sans-serif; color: var(--green-mid); cursor: pointer; margin-bottom: 8px; }
+.chart-card { position: relative; background: var(--white); border: 1.5px solid var(--border); border-radius: 10px; padding: 14px 10px 8px; }
+.chart-wrap { position: relative; height: 300px; }
+.chart-empty { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; text-align: center; padding: 20px; font-size: 0.85rem; color: var(--text-light); pointer-events: none; }
+.chart-note { font-size: 0.72rem; color: var(--text-light); margin: 8px 2px 18px; line-height: 1.5; }
+.track-profile { display: flex; align-items: center; gap: 14px; background: var(--white); border: 1.5px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 10px; }
+.track-name { font-family: 'Playfair Display', serif; font-size: 1.25rem; color: var(--text-dark); }
+.track-team { font-size: 0.78rem; color: var(--text-light); margin-top: 2px; display: flex; align-items: center; }
+.track-total { margin-left: auto; text-align: right; font-size: 1.6rem; font-weight: 700; color: var(--green-dark); font-variant-numeric: tabular-nums; }
+.track-total span { display: block; font-size: 0.58rem; font-weight: 700; letter-spacing: 2px; color: var(--text-light); text-transform: uppercase; }
+.track-table td.bar { text-align: left; max-width: 140px; overflow: hidden; text-overflow: ellipsis; color: var(--text-light); }
+.track-table .blank { color: var(--border); }
+.track-players-title { margin-top: 22px; }
+.track-group { margin-bottom: 14px; }
+.track-group-title { display: flex; align-items: center; font-size: 0.65rem; font-weight: 700; letter-spacing: 2px; color: var(--text-light); text-transform: uppercase; margin-bottom: 8px; }
+.track-chips { display: grid; grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); gap: 8px; }
+.track-player { display: flex; align-items: center; gap: 8px; background: var(--white); border: 1.5px solid var(--border); border-radius: 10px; padding: 8px 10px; cursor: pointer; font: 600 0.88rem 'Inter', sans-serif; color: var(--text-dark); text-align: left; min-width: 0; }
+.track-player.active { border-color: var(--green-dark); background: var(--green-pale); }
+.track-player-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.track-player-total { font-variant-numeric: tabular-nums; color: var(--green-dark); }
+@media (max-width: 500px) { .track-chips { grid-template-columns: 1fr 1fr; } }
+.track-table th, .track-table td { padding: 9px 6px; }
+.track-table td.bar { max-width: 110px; }
