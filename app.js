@@ -192,19 +192,26 @@ function standings() {
 }
 
 // Hole 9 drink pick: the lowest-placed team within 5 strokes of the leader,
-// or the 2nd-place team if nobody is that close. Null until scoring starts.
+// or the 2nd-place team if nobody is that close. If the picking spot is tied,
+// the referee decides ('referee'). Null until scoring starts.
 const DRINK_PICK_WINDOW = 5;
 function drinkPicker() {
   const rows = standings();
   if (rows.length < 2 || !rows.some((r) => r.played > 0)) return null;
   const leader = rows[0];
   const close = rows.slice(1).filter((r) => r.total - leader.total <= DRINK_PICK_WINDOW);
-  return (close.length ? close[close.length - 1] : rows[1]).team;
+  const pick = close.length ? close[close.length - 1] : rows[1];
+  if (rows.some((r) => r !== pick && r.total === pick.total)) return 'referee';
+  return pick.team;
 }
 
 const drinkPickBanner = () => {
-  const team = drinkPicker();
-  return team ? `<div class="drink-pick">🍹 Hole 9 drink pick right now: ${teamDot(team)}<strong>${esc(team.name)}</strong></div>` : '';
+  const pick = drinkPicker();
+  if (!pick) return '';
+  const who = pick === 'referee'
+    ? `<strong>Tie: ${esc(JUDGE)} decides</strong>`
+    : `${teamDot(pick)}<strong>${esc(pick.name)}</strong>`;
+  return `<div class="drink-pick">🍹 Hole 9 drink pick right now: ${who}</div>`;
 };
 
 const teamDot = (team) => `<span class="team-dot" style="background:${esc(team.color)}"></span>`;
