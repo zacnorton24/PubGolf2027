@@ -1,21 +1,29 @@
-// Live scoring: sign-in, leaderboard, and the referee's scorecard.
+// Live scoring: sign-in, course, leaderboard, the referee's scorecard, and team management.
 const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
 
 const LIFELINE_STROKES = 5;
+const DQ_STROKES = 50;
+const FLAGS_FROM_HOLE = 7; // Lifeline / DQ only available on holes 7-9
 
 const state = {
   session: null,
   isReferee: false,
   teams: [],
   players: [],
-  scores: new Map(),   // "playerId:hole" -> { player_id, hole, strokes, penalties }
+  holes: [],
+  notes: new Map(),       // hole -> referee-only note
+  scores: new Map(),      // "playerId:hole" -> { player_id, hole, strokes, penalties }
+  teamScores: new Map(),  // "teamId:hole" -> { team_id, hole, strokes }
   hole: 1,
+  editingHole: false,
   channel: null,
 };
 
 const $ = (id) => document.getElementById(id);
 const scoreKey = (playerId, hole) => `${playerId}:${hole}`;
-const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const HOLE_NUMBERS = [1, 2, 3, 4, 5, 6, 7, 8, 9];
+const SAVE_ERROR = 'Couldn\'t save — check connection';
 
 /* ── SIGN IN ── */
 
@@ -66,51 +74,79 @@ async function onSession(session) {
   state.isReferee = !!data;
   $('session-role').textContent = state.isReferee ? '⚖️ Signed in as Referee' : '🏌️ Signed in as Player';
   $('scorecard-tab').hidden = !state.isReferee;
-  if (!state.isReferee && $('tab-scorecard').classList.contains('active')) {
+  $('manage-tab').hidden = !state.isReferee;
+  if (!state.isReferee && ($('tab-scorecard').classList.contains('active') || $('tab-manage').classList.contains('active'))) {
     showTab('leaderboard', document.querySelector('.nav-tab'));
   }
 
   if (!wasSignedIn) {
     await loadAll();
     subscribe();
+  } else {
+    renderAll();
   }
 }
 
 /* ── DATA ── */
 
 async function loadAll() {
-  const [t, p, s] = await Promise.all([
+  const [s, ts] = await Promise.all([
+    sb.from('scores').select('*'),
+    sb.from('team_scores').select('*'),
+    loadMeta(false),
+  ]);
+  if (s.error || ts.error) return showLoadError();
+  state.scores = new Map(s.data.map((r) => [scoreKey(r.player_id, r.hole), r]));
+  state.teamScores = new Map(ts.data.map((r) => [scoreKey(r.team_id, r.hole), r]));
+  renderAll();
+}
+
+// Teams, players, holes, and notes: the things the referee edits outside the scorecard.
+async function loadMeta(render = true) {
+  const [t, p, h, n] = await Promise.all([
     sb.from('teams').select('*').order('id'),
     sb.from('players').select('*').order('team_id').order('sort'),
-    sb.from('scores').select('*'),
+    sb.from('holes').select('*').order('number'),
+    sb.from('hole_notes').select('*'),
   ]);
-  if (t.error || p.error || s.error) {
-    $('leaderboard').innerHTML = '<div class="empty error">Couldn\'t reach the scoreboard. Check your connection and refresh.</div>';
-    return;
-  }
+  if (t.error || p.error || h.error || n.error) return showLoadError();
   state.teams = t.data;
   state.players = p.data;
-  state.scores = new Map(s.data.map((r) => [scoreKey(r.player_id, r.hole), r]));
-  renderAll();
+  state.holes = h.data;
+  state.notes = new Map(n.data.map((r) => [r.hole, r.note]));
+  if (render) renderAll();
+}
+
+function showLoadError() {
+  $('leaderboard').innerHTML = '<div class="empty error">Couldn\'t reach the scoreboard. Check your connection and refresh.</div>';
+}
+
+let metaReloadTimer = null;
+function reloadMetaSoon() {
+  clearTimeout(metaReloadTimer);
+  metaReloadTimer = setTimeout(() => loadMeta(), 300);
 }
 
 function subscribe() {
   state.channel = sb.channel('pub-golf-live')
     .on('postgres_changes', { event: '*', schema: 'public', table: 'scores' }, ({ eventType, new: row, old }) => {
       const k = eventType === 'DELETE' ? scoreKey(old.player_id, old.hole) : scoreKey(row.player_id, row.hole);
-      if (pendingSaves.has(k)) return; // local edit in flight wins
+      if (pendingSaves.has('p:' + k)) return; // local edit in flight wins
       if (eventType === 'DELETE') state.scores.delete(k);
       else state.scores.set(k, row);
       renderAll();
     })
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'teams' }, ({ new: row }) => {
-      state.teams = state.teams.map((t) => (t.id === row.id ? row : t));
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'team_scores' }, ({ eventType, new: row, old }) => {
+      const k = eventType === 'DELETE' ? scoreKey(old.team_id, old.hole) : scoreKey(row.team_id, row.hole);
+      if (pendingSaves.has('t:' + k)) return;
+      if (eventType === 'DELETE') state.teamScores.delete(k);
+      else state.teamScores.set(k, row);
       renderAll();
     })
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'players' }, ({ new: row }) => {
-      state.players = state.players.map((p) => (p.id === row.id ? row : p));
-      renderAll();
-    })
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'teams' }, reloadMetaSoon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, reloadMetaSoon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'holes' }, reloadMetaSoon)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'hole_notes' }, reloadMetaSoon)
     .subscribe((status) => {
       $('live-pill').classList.toggle('off', status !== 'SUBSCRIBED');
       $('live-pill').textContent = status === 'SUBSCRIBED' ? '● Live' : '○ Reconnecting';
@@ -122,45 +158,95 @@ function subscribe() {
 
 const playersOf = (teamId) => state.players.filter((p) => p.team_id === teamId);
 const scoreOf = (playerId, hole) => state.scores.get(scoreKey(playerId, hole));
+const teamScoreOf = (teamId, hole) => state.teamScores.get(scoreKey(teamId, hole));
 const pointsOf = (s) => (s ? s.strokes + s.penalties : 0);
+const holeByNumber = (n) => state.holes.find((h) => h.number === n);
 
 function teamHoleTotal(teamId, hole) {
   const rows = playersOf(teamId).map((p) => scoreOf(p.id, hole)).filter(Boolean);
-  return rows.length ? rows.reduce((sum, r) => sum + pointsOf(r), 0) : null;
+  const team = teamScoreOf(teamId, hole);
+  if (!rows.length && !team) return null;
+  return rows.reduce((sum, r) => sum + pointsOf(r), 0) + (team ? team.strokes : 0);
 }
 
 function teamSummary(team) {
   let total = 0;
   let played = 0;
-  for (let h = 1; h <= 9; h++) {
+  for (const h of HOLE_NUMBERS) {
     const t = teamHoleTotal(team.id, h);
     if (t !== null) { total += t; played++; }
   }
+  if (team.disqualified) total += DQ_STROKES;
   if (team.lifeline_used) total -= LIFELINE_STROKES;
   return { team, total, played };
 }
 
 function standings() {
-  const rows = state.teams.map(teamSummary);
-  const live = rows.filter((r) => !r.team.disqualified).sort((a, b) => a.total - b.total || b.played - a.played);
-  const dq = rows.filter((r) => r.team.disqualified);
+  const rows = state.teams.map(teamSummary).sort((a, b) => a.total - b.total || b.played - a.played);
   let rank = 0;
-  live.forEach((r, i) => {
-    if (i === 0 || r.total !== live[i - 1].total) rank = i + 1;
+  rows.forEach((r, i) => {
+    if (i === 0 || r.total !== rows[i - 1].total) rank = i + 1;
     r.rank = rank;
   });
-  return [...live, ...dq];
+  return rows;
 }
 
-const teamNames = (teamId) => playersOf(teamId).map((p) => esc(p.name)).join(' & ');
+const teamDot = (team) => `<span class="team-dot" style="background:${esc(team.color)}"></span>`;
+const playerNames = (teamId) => playersOf(teamId).map((p) => esc(p.name)).join(', ');
 
 /* ── RENDER ── */
 
 function renderAll() {
+  renderCourse();
+  renderMap();
+  renderRulesHoles();
   renderLeaderboard();
   renderHoleTable();
   renderTeams();
-  if (state.isReferee) renderScorecard();
+  if (state.isReferee) {
+    renderScorecard();
+    renderManage();
+  }
+}
+
+function renderCourse() {
+  $('holes-grid').innerHTML = state.holes.map((h) => {
+    const final = h.number === 9;
+    return `
+      <div class="hole-card${final ? ' final-hole' : ''}" onclick="openModal(${h.number})">
+        <div class="hole-header">
+          <span class="hole-number">Hole ${h.number}</span>
+          ${h.badge ? `<span class="hole-badge ${final ? 'badge-final' : 'badge-std'}">${esc(h.badge)}</span>` : ''}
+        </div>
+        <div class="hole-name">${esc(h.name)}</div>
+        <div class="hole-address">${esc(h.address)}</div>
+        ${h.number === 1 ? `<div class="hole-time-row"><span class="hole-time">🏁 Tee Off ${esc(TEE_TIME)}</span></div>` : ''}
+        <div class="info-label">Drink</div>
+        <div class="hole-drink">🍺 ${esc(h.drink)}</div>
+        ${h.rule ? `<div class="info-label">Rule</div><div class="hole-rule">${esc(h.rule)}</div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function renderMap() {
+  $('map-route').innerHTML = state.holes.map((h, i) => {
+    const final = h.number === 9;
+    const connector = i === 0 ? '' : `<div class="v-connector"><div class="v-line${final ? ' final' : ''}"></div></div>`;
+    return `${connector}
+      <div class="pin${final ? ' final' : ''}" onclick="openModal(${h.number})">
+        <div class="pin-circle">${h.number}</div>
+        <div class="pin-info">
+          <div class="pin-name">${esc(h.name)}</div>
+          <div class="pin-addr">${esc(h.address)}</div>
+        </div>
+      </div>`;
+  }).join('');
+}
+
+function renderRulesHoles() {
+  $('rules-holes').innerHTML = state.holes.map((h) => `
+    <div class="rule-item"><div class="rule-icon">${h.number}.</div><div class="rule-text"><strong>${esc(h.name)}</strong> — ${h.rule ? esc(h.rule) : 'House rules only'}</div></div>`
+  ).join('');
 }
 
 function renderLeaderboard() {
@@ -168,118 +254,221 @@ function renderLeaderboard() {
   if (!rows.length) { $('leaderboard').innerHTML = '<div class="empty">No teams yet.</div>'; return; }
   const anyScores = rows.some((r) => r.played > 0);
   $('leaderboard').innerHTML = rows.map((r) => {
-    const dq = r.team.disqualified;
-    const leader = anyScores && !dq && r.rank === 1;
+    const leader = anyScores && r.rank === 1;
     return `
-      <div class="lb-row${leader ? ' leader' : ''}${dq ? ' dq' : ''}">
-        <div class="lb-rank">${dq ? '–' : r.rank}</div>
+      <div class="lb-row${leader ? ' leader' : ''}${r.team.disqualified ? ' dq' : ''}">
+        <div class="lb-rank">${r.rank}</div>
         <div class="lb-team">
-          <div class="lb-names">${teamNames(r.team.id)}</div>
-          <div class="lb-meta">Team ${r.team.id} · ${r.played ? `Thru ${r.played}` : 'Not started'}${r.team.lifeline_used ? '<span class="lb-tag lifeline">Lifeline −5</span>' : ''}${dq ? '<span class="lb-tag dq">DQ</span>' : ''}</div>
+          <div class="lb-names">${teamDot(r.team)}${esc(r.team.name)}</div>
+          <div class="lb-meta">${playerNames(r.team.id)} · ${r.played ? `Thru ${r.played}` : 'Not started'}${r.team.lifeline_used ? '<span class="lb-tag lifeline">Lifeline −5</span>' : ''}${r.team.disqualified ? '<span class="lb-tag dq">DQ +50</span>' : ''}</div>
         </div>
-        <div class="lb-total">${dq ? 'DQ' : r.total}</div>
+        <div class="lb-total">${r.total}</div>
       </div>`;
   }).join('');
 }
 
 function renderHoleTable() {
-  const head = `<tr><th>Team</th>${[1,2,3,4,5,6,7,8,9].map((h) => `<th>${h}</th>`).join('')}<th>Tot</th></tr>`;
+  const head = `<tr><th>Team</th>${HOLE_NUMBERS.map((h) => `<th>${h}</th>`).join('')}<th>Tot</th></tr>`;
   const body = standings().map((r) => {
-    const cells = [1,2,3,4,5,6,7,8,9].map((h) => {
+    const cells = HOLE_NUMBERS.map((h) => {
       const t = teamHoleTotal(r.team.id, h);
       return t === null ? '<td class="blank">·</td>' : `<td>${t}</td>`;
     }).join('');
-    return `<tr><td>${teamNames(r.team.id)}</td>${cells}<td class="tot">${r.team.disqualified ? 'DQ' : r.total}</td></tr>`;
+    return `<tr><td>${teamDot(r.team)}${esc(r.team.name)}</td>${cells}<td class="tot">${r.total}</td></tr>`;
   }).join('');
   $('hole-table').innerHTML = head + body;
 }
 
 function renderTeams() {
   $('teams-grid').innerHTML = state.teams.map((t) => {
-    const names = playersOf(t.id).map((p) => `<span${p.name === 'TBD' ? ' class="tbd"' : ''}>${esc(p.name)}</span>`);
-    return `<div class="team-card"><div class="team-number">Team ${t.id}</div><div class="team-names">${names.join('<div class="team-amp">&</div>')}</div></div>`;
+    const names = playersOf(t.id).map((p) => `<span${p.name.startsWith('Player ') ? ' class="tbd"' : ''}>${esc(p.name)}</span>`);
+    return `<div class="team-card"><div class="team-number">${teamDot(t)}${esc(t.name)}</div><div class="team-names">${names.join('')}</div></div>`;
   }).join('');
+  $('teams-hint').textContent = `${state.teams.length} teams · ${state.players.length} players · 9 holes · one champion`;
 }
 
 function holeIsDone(hole) {
-  const active = state.teams.filter((t) => !t.disqualified).flatMap((t) => playersOf(t.id));
+  const active = state.teams.flatMap((t) => playersOf(t.id));
   return active.length > 0 && active.every((p) => scoreOf(p.id, hole));
 }
 
 function renderScorecard() {
-  $('hole-picker').innerHTML = [1,2,3,4,5,6,7,8,9].map((h) =>
+  $('hole-picker').innerHTML = HOLE_NUMBERS.map((h) =>
     `<button class="hole-chip${h === state.hole ? ' active' : ''}${holeIsDone(h) ? ' done' : ''}" data-hole="${h}">${h}</button>`
   ).join('');
 
-  const h = holes[state.hole];
-  $('hole-info').className = 'hole-info' + (h.type === 'waterhole' ? ' waterhole' : h.type === 'final' ? ' final' : '');
-  $('hole-info').innerHTML = `<strong>Hole ${state.hole} · ${esc(h.name)}${h.par ? ' · Par 4' : ''}</strong><br>${esc(h.rule)}<br>⚡ ${esc(h.penalty)}`;
+  renderHoleInfo();
 
+  const showFlags = state.hole >= FLAGS_FROM_HOLE;
   $('scorecard').innerHTML = state.teams.map((t) => {
     const holeTotal = teamHoleTotal(t.id, state.hole);
+    const team = teamScoreOf(t.id, state.hole);
     const players = playersOf(t.id).map((p) => {
       const s = scoreOf(p.id, state.hole);
       return `
         <div class="sc-player">
-          <button class="sc-name" data-rename="${p.id}" title="Tap to rename">${esc(p.name)}</button>
-          ${stepper('Strokes', p.id, 'strokes', s ? s.strokes : 0, '')}
-          ${stepper('Penalty', p.id, 'penalties', s ? s.penalties : 0, ' pen')}
+          <span class="sc-name">${esc(p.name)}</span>
+          ${stepper('Strokes', `data-player="${p.id}" data-field="strokes"`, s ? s.strokes : 0, '')}
+          ${stepper('Penalty', `data-player="${p.id}" data-field="penalties"`, s ? s.penalties : 0, ' pen')}
         </div>`;
     }).join('');
     return `
       <div class="sc-team${t.disqualified ? ' dq' : ''}">
         <div class="sc-team-head">
-          <span class="sc-team-title">Team ${t.id}</span>
+          <span class="sc-team-name">${teamDot(t)}${esc(t.name)}</span>
           <span class="sc-team-total">This hole <strong>${holeTotal ?? '–'}</strong> · Total <strong>${teamSummary(t).total}</strong></span>
         </div>
+        <div class="sc-player sc-teamstrokes">
+          <span class="sc-name">Team strokes</span>
+          ${stepper('Team', `data-team="${t.id}" data-field="team"`, team ? team.strokes : 0, '')}
+          <div></div>
+        </div>
         ${players}
+        ${showFlags ? `
         <div class="sc-toggles">
           <button class="toggle lifeline${t.lifeline_used ? ' on' : ''}" data-team="${t.id}" data-flag="lifeline_used">🏁 Lifeline −5</button>
-          <button class="toggle dq${t.disqualified ? ' on' : ''}" data-team="${t.id}" data-flag="disqualified">🚫 Disqualified</button>
+          <button class="toggle dq${t.disqualified ? ' on' : ''}" data-team="${t.id}" data-flag="disqualified">🚫 Disqualified +50</button>
+        </div>` : ''}
+      </div>`;
+  }).join('');
+}
+
+function renderHoleInfo() {
+  const h = holeByNumber(state.hole);
+  const info = $('hole-info');
+  if (!h) { info.innerHTML = ''; return; }
+  // Don't wipe the form mid-edit when a realtime update arrives.
+  if (state.editingHole && info.querySelector('#hole-form')) return;
+  info.className = 'hole-info' + (h.number === 9 ? ' final' : '');
+  const note = state.notes.get(h.number);
+
+  if (state.editingHole) {
+    info.innerHTML = `
+      <form class="hole-form" id="hole-form">
+        <label class="field-label" for="hf-name">Name</label>
+        <input class="field" id="hf-name" value="${esc(h.name)}" required>
+        <label class="field-label" for="hf-address">Address</label>
+        <input class="field" id="hf-address" value="${esc(h.address)}">
+        <label class="field-label" for="hf-drink">Drink</label>
+        <input class="field" id="hf-drink" value="${esc(h.drink)}">
+        <label class="field-label" for="hf-badge">Badge</label>
+        <input class="field" id="hf-badge" value="${esc(h.badge)}">
+        <label class="field-label" for="hf-rule">Rule</label>
+        <textarea class="field" id="hf-rule" rows="3">${esc(h.rule)}</textarea>
+        <label class="field-label" for="hf-note">Referee note</label>
+        <textarea class="field" id="hf-note" rows="2" placeholder="Only the referee sees this">${esc(note)}</textarea>
+        <div class="form-actions">
+          <button type="submit" class="primary-btn">Save</button>
+          <button type="button" class="secondary-btn" data-cancel-edit>Cancel</button>
+        </div>
+      </form>`;
+    return;
+  }
+
+  const everyHole = EVERY_HOLE_RULES.map((r) => `${r.icon} ${esc(r.text)}`).join(' · ');
+  info.innerHTML = `
+    <strong>Hole ${h.number} · ${esc(h.name)}</strong><br>
+    ${esc(h.address)}<br>
+    🍺 ${esc(h.drink)}
+    ${h.rule ? `<br>${esc(h.rule)}` : ''}
+    <br>Every hole: ${everyHole}
+    ${note ? `<div class="hole-note">🔒 Referee only: ${esc(note)}</div>` : ''}
+    <button class="hole-edit-btn" data-edit-hole>✏️ Edit hole</button>`;
+}
+
+function stepper(label, dataAttrs, value, extraClass) {
+  return `
+    <div class="stepper${extraClass}">
+      <span class="stepper-label">${label}</span>
+      <div class="stepper-row">
+        <button ${dataAttrs} data-delta="-1" aria-label="${label} minus">−</button>
+        <span class="stepper-val">${value}</span>
+        <button ${dataAttrs} data-delta="1" aria-label="${label} plus">+</button>
+      </div>
+    </div>`;
+}
+
+function renderManage(force = false) {
+  const root = $('manage');
+  // Don't rebuild under the referee's cursor; explicit actions pass force.
+  if (!force && root.contains(document.activeElement)) return;
+  root.innerHTML = state.teams.map((t) => {
+    const players = playersOf(t.id).map((p) => `
+      <div class="mg-player">
+        <input class="field mg-player-name" data-player-name="${p.id}" value="${esc(p.name)}" aria-label="Player name">
+        <select class="field mg-move" data-move="${p.id}" aria-label="Move ${esc(p.name)} to team">
+          ${state.teams.map((o) => `<option value="${o.id}"${o.id === t.id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}
+        </select>
+        <button class="mg-remove" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>
+      </div>`).join('');
+    return `
+      <div class="mg-team">
+        <div class="mg-team-head">
+          <input class="field mg-team-name" data-team-name="${t.id}" value="${esc(t.name)}" aria-label="Team name">
+          <input type="color" class="mg-color" data-team-color="${t.id}" value="${esc(t.color)}" aria-label="Team colour">
+        </div>
+        ${players}
+        <div class="mg-add">
+          <input class="field" data-add-input="${t.id}" placeholder="New player name" aria-label="New player name">
+          <button class="small-btn" data-add="${t.id}">Add</button>
         </div>
       </div>`;
   }).join('');
 }
 
-function stepper(label, playerId, field, value, extraClass) {
-  return `
-    <div class="stepper${extraClass}">
-      <span class="stepper-label">${label}</span>
-      <div class="stepper-row">
-        <button data-player="${playerId}" data-field="${field}" data-delta="-1" aria-label="${label} minus">−</button>
-        <span class="stepper-val">${value}</span>
-        <button data-player="${playerId}" data-field="${field}" data-delta="1" aria-label="${label} plus">+</button>
-      </div>
-    </div>`;
-}
-
 /* ── REFEREE ACTIONS ── */
 
-const pendingSaves = new Map(); // scoreKey -> timeout id
+const pendingSaves = new Map(); // "p:playerId:hole" | "t:teamId:hole" -> timeout id
 
 function setSaveStatus(text, isError) {
   $('save-status').textContent = text;
   $('save-status').classList.toggle('err', !!isError);
 }
 
+function setManageStatus(text, isError) {
+  $('manage-status').textContent = text;
+  $('manage-status').classList.toggle('err', !!isError);
+}
+
 function changeScore(playerId, field, delta) {
   const hole = state.hole;
   const k = scoreKey(playerId, hole);
   const cur = state.scores.get(k) || { player_id: playerId, hole, strokes: 0, penalties: 0 };
-  // Waterhole rule breaks cost 2 strokes each.
-  const step = field === 'penalties' && holes[hole].type === 'waterhole' ? 2 : 1;
-  state.scores.set(k, { ...cur, [field]: Math.max(0, cur[field] + delta * step) });
+  state.scores.set(k, { ...cur, [field]: Math.max(0, cur[field] + delta) });
   renderAll();
 
   setSaveStatus('Saving…');
-  clearTimeout(pendingSaves.get(k));
-  pendingSaves.set(k, setTimeout(async () => {
+  const pk = 'p:' + k;
+  clearTimeout(pendingSaves.get(pk));
+  pendingSaves.set(pk, setTimeout(async () => {
     const row = state.scores.get(k);
     const { error } = await sb.from('scores').upsert({
       player_id: playerId, hole, strokes: row.strokes, penalties: row.penalties, updated_at: new Date().toISOString(),
     });
-    pendingSaves.delete(k);
-    setSaveStatus(error ? 'Couldn\'t save — check connection' : 'Saved ✓', !!error);
+    pendingSaves.delete(pk);
+    setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+    if (error) loadAll();
+  }, 400));
+}
+
+function changeTeamScore(teamId, delta) {
+  const hole = state.hole;
+  const k = scoreKey(teamId, hole);
+  const cur = state.teamScores.get(k) || { team_id: teamId, hole, strokes: 0 };
+  state.teamScores.set(k, { ...cur, strokes: Math.max(0, cur.strokes + delta) });
+  renderAll();
+
+  setSaveStatus('Saving…');
+  const pk = 't:' + k;
+  clearTimeout(pendingSaves.get(pk));
+  pendingSaves.set(pk, setTimeout(async () => {
+    const row = state.teamScores.get(k);
+    const { error } = await sb.from('team_scores').upsert({
+      team_id: teamId, hole, strokes: row.strokes, updated_at: new Date().toISOString(),
+    });
+    pendingSaves.delete(pk);
+    setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+    if (error) loadAll();
   }, 400));
 }
 
@@ -289,31 +478,137 @@ async function toggleTeamFlag(teamId, flag) {
   state.teams = state.teams.map((t) => (t.id === teamId ? { ...t, [flag]: value } : t));
   renderAll();
   const { error } = await sb.from('teams').update({ [flag]: value }).eq('id', teamId);
-  setSaveStatus(error ? 'Couldn\'t save — check connection' : 'Saved ✓', !!error);
+  setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+  if (error) loadMeta();
 }
 
-async function renamePlayer(playerId) {
-  const player = state.players.find((p) => p.id === playerId);
-  const name = prompt('Player name', player.name);
-  if (!name || !name.trim() || name.trim() === player.name) return;
-  state.players = state.players.map((p) => (p.id === playerId ? { ...p, name: name.trim() } : p));
+async function saveHole(e) {
+  e.preventDefault();
+  const number = state.hole;
+  const fields = {
+    name: $('hf-name').value.trim(),
+    address: $('hf-address').value.trim(),
+    drink: $('hf-drink').value.trim() || 'TBD',
+    badge: $('hf-badge').value.trim(),
+    rule: $('hf-rule').value.trim(),
+  };
+  if (!fields.name) return;
+  const note = $('hf-note').value.trim();
+
+  state.holes = state.holes.map((h) => (h.number === number ? { ...h, ...fields } : h));
+  state.notes.set(number, note);
+  state.editingHole = false;
   renderAll();
-  const { error } = await sb.from('players').update({ name: name.trim() }).eq('id', playerId);
-  setSaveStatus(error ? 'Couldn\'t save — check connection' : 'Saved ✓', !!error);
+
+  setSaveStatus('Saving…');
+  const [h, n] = await Promise.all([
+    sb.from('holes').update(fields).eq('number', number),
+    sb.from('hole_notes').upsert({ hole: number, note }),
+  ]);
+  const error = h.error || n.error;
+  setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+  if (error) loadMeta();
+}
+
+// Writes from the Manage tab: apply locally, save, reload on failure.
+async function manageWrite(request) {
+  renderAll();
+  renderManage(true);
+  setManageStatus('Saving…');
+  const { error } = await request;
+  setManageStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+  if (error) loadMeta();
+}
+
+function renameTeam(teamId, name) {
+  if (!name) return renderManage(true);
+  state.teams = state.teams.map((t) => (t.id === teamId ? { ...t, name } : t));
+  manageWrite(sb.from('teams').update({ name }).eq('id', teamId));
+}
+
+function recolorTeam(teamId, color) {
+  state.teams = state.teams.map((t) => (t.id === teamId ? { ...t, color } : t));
+  manageWrite(sb.from('teams').update({ color }).eq('id', teamId));
+}
+
+function renamePlayer(playerId, name) {
+  if (!name) return renderManage(true);
+  state.players = state.players.map((p) => (p.id === playerId ? { ...p, name } : p));
+  manageWrite(sb.from('players').update({ name }).eq('id', playerId));
+}
+
+const nextSort = (teamId) => Math.max(-1, ...playersOf(teamId).map((p) => p.sort)) + 1;
+
+function movePlayer(playerId, teamId) {
+  const sort = nextSort(teamId);
+  state.players = state.players.map((p) => (p.id === playerId ? { ...p, team_id: teamId, sort } : p));
+  manageWrite(sb.from('players').update({ team_id: teamId, sort }).eq('id', playerId));
+}
+
+function removePlayer(playerId) {
+  const player = state.players.find((p) => p.id === playerId);
+  if (!confirm(`Remove ${player.name}? Their scores are deleted too.`)) return;
+  state.players = state.players.filter((p) => p.id !== playerId);
+  for (const k of [...state.scores.keys()]) if (k.startsWith(playerId + ':')) state.scores.delete(k);
+  manageWrite(sb.from('players').delete().eq('id', playerId));
+}
+
+async function addPlayer(teamId) {
+  const input = document.querySelector(`[data-add-input="${teamId}"]`);
+  const name = input.value.trim();
+  if (!name) return;
+  setManageStatus('Saving…');
+  const { data, error } = await sb.from('players').insert({ team_id: teamId, name, sort: nextSort(teamId) }).select().single();
+  setManageStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
+  if (error) return loadMeta();
+  state.players = [...state.players, data];
+  renderAll();
+  renderManage(true);
+  document.querySelector(`[data-add-input="${teamId}"]`)?.focus();
 }
 
 $('hole-picker').addEventListener('click', (e) => {
   const chip = e.target.closest('[data-hole]');
   if (!chip) return;
   state.hole = Number(chip.dataset.hole);
+  state.editingHole = false;
   renderScorecard();
 });
 
+$('hole-info').addEventListener('click', (e) => {
+  if (e.target.closest('[data-edit-hole]')) { state.editingHole = true; renderHoleInfo(); $('hf-name').focus(); }
+  else if (e.target.closest('[data-cancel-edit]')) { state.editingHole = false; renderHoleInfo(); }
+});
+$('hole-info').addEventListener('submit', saveHole);
+
 $('scorecard').addEventListener('click', (e) => {
   const step = e.target.closest('[data-delta]');
-  if (step) return changeScore(Number(step.dataset.player), step.dataset.field, Number(step.dataset.delta));
+  if (step) {
+    const delta = Number(step.dataset.delta);
+    if (step.dataset.field === 'team') return changeTeamScore(Number(step.dataset.team), delta);
+    return changeScore(Number(step.dataset.player), step.dataset.field, delta);
+  }
   const flag = e.target.closest('[data-flag]');
   if (flag) return toggleTeamFlag(Number(flag.dataset.team), flag.dataset.flag);
-  const rename = e.target.closest('[data-rename]');
-  if (rename) return renamePlayer(Number(rename.dataset.rename));
+});
+
+$('manage').addEventListener('change', (e) => {
+  const el = e.target;
+  if (el.dataset.teamName) return renameTeam(Number(el.dataset.teamName), el.value.trim());
+  if (el.dataset.teamColor) return recolorTeam(Number(el.dataset.teamColor), el.value);
+  if (el.dataset.playerName) return renamePlayer(Number(el.dataset.playerName), el.value.trim());
+  if (el.dataset.move) return movePlayer(Number(el.dataset.move), Number(el.value));
+});
+
+$('manage').addEventListener('click', (e) => {
+  const remove = e.target.closest('[data-remove]');
+  if (remove) return removePlayer(Number(remove.dataset.remove));
+  const add = e.target.closest('[data-add]');
+  if (add) return addPlayer(Number(add.dataset.add));
+});
+
+$('manage').addEventListener('keydown', (e) => {
+  if (e.key !== 'Enter') return;
+  if (e.target.dataset.addInput) { e.preventDefault(); addPlayer(Number(e.target.dataset.addInput)); }
+  else if (e.target.matches('input')) e.target.blur(); // commits name edits via change
 });

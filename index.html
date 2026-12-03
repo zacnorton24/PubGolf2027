@@ -37,9 +37,9 @@
   <h1>Greenville Pub Golf</h1>
   <div class="header-sub">9-Hole Championship Course · 2026</div>
   <div class="header-details">
-    <div class="header-badge">🏌️ Tee Time: 6:00 PM</div>
+    <div class="header-badge">🏌️ Tee Time: 4:30 PM</div>
     <div class="header-badge">🍺 9 Holes · Greenville NC</div>
-    <div class="header-badge">⚖️ Judge: Will</div>
+    <div class="header-badge">⚖️ Judge: Tolson</div>
   </div>
   <div class="session-bar">
     <span id="session-role"></span>
@@ -51,6 +51,7 @@
 <div class="nav-tabs">
   <button class="nav-tab active" onclick="showTab('leaderboard',this)">🏆 Leaderboard</button>
   <button class="nav-tab" id="scorecard-tab" onclick="showTab('scorecard',this)" hidden>📝 Scorecard</button>
+  <button class="nav-tab" id="manage-tab" onclick="showTab('manage',this)" hidden>⚙️ Manage</button>
   <button class="nav-tab" onclick="showTab('course',this)">⛳ Course</button>
   <button class="nav-tab" onclick="showTab('map',this)">🗺️ Map</button>
   <button class="nav-tab" onclick="showTab('rules',this)">📋 Rules</button>
@@ -63,7 +64,7 @@
     <div class="section-title">Leaderboard</div>
     <span class="live-pill" id="live-pill">● Live</span>
   </div>
-  <p class="hint">Lowest score wins · updates as Will enters scores</p>
+  <p class="hint">Lowest score wins · updates as Tolson enters scores</p>
   <div id="leaderboard"></div>
 
   <div class="divider"></div>
@@ -82,244 +83,33 @@
   <div id="scorecard"></div>
 </div>
 
+<!-- ══════════ MANAGE (referee) ══════════ -->
+<div class="section" id="tab-manage">
+  <div class="section-title-row">
+    <div class="section-title">Manage Teams</div>
+    <span class="save-status" id="manage-status"></span>
+  </div>
+  <p class="hint">Rename or recolour a team, add or remove players, or move a player to another team. Changes go live immediately.</p>
+  <div id="manage"></div>
+</div>
+
 <!-- ══════════ COURSE ══════════ -->
 <div class="section" id="tab-course">
   <p class="hint">Tap any hole for full details — lowest score wins 🏆</p>
-
-  <div class="holes-grid">
-
-    <div class="hole-card" onclick="openModal(1)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 1</span>
-        <span class="hole-badge badge-par">Par 4</span>
-      </div>
-      <div class="hole-name">🏠 Stratford House</div>
-      <div class="hole-address">118 Stratford Rd, Greenville NC</div>
-      <div class="hole-time-row">
-        <span class="hole-time">🕔 Arrive 5:30 PM</span>
-        <span class="hole-time">🏁 Tee Off 6:00 PM</span>
-      </div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 40oz Miller High Life — per person</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🥄 Teammate must feed you your drinks</div>
-    </div>
-
-    <div class="hole-card waterhole" onclick="openModal(2)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 2</span>
-        <span class="hole-badge badge-water">💧 Waterhole</span>
-      </div>
-      <div class="hole-name">🏠 Kyle's House</div>
-      <div class="hole-address">201 N Summit St, Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Coors</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">💧 No bathroom, no water — and no pointing</div>
-    </div>
-
-    <div class="hole-card" onclick="openModal(3)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 3</span>
-        <span class="hole-badge badge-std">The Grid</span>
-      </div>
-      <div class="hole-name">🔥 Angus Grill</div>
-      <div class="hole-address">The Grid, Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Team Pitcher — Busch · Order food here</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🤚 Left hand only</div>
-    </div>
-
-    <div class="hole-card" onclick="openModal(4)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 4</span>
-        <span class="hole-badge badge-race">🏁 Race Hole</span>
-      </div>
-      <div class="hole-name">🏌️ Christy's Pub</div>
-      <div class="hole-address">The Grid, Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 PBR</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🏁 Race — finish one teammate at a time. 1st = 1 stroke, 2nd = 2, etc.</div>
-    </div>
-
-    <div class="hole-card" onclick="openModal(5)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 5</span>
-        <span class="hole-badge badge-std">Downtown</span>
-      </div>
-      <div class="hole-name">🔨 Hardware Bar</div>
-      <div class="hole-address">Downtown Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Guinness</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🤫 No speaking until your drink is finished</div>
-    </div>
-
-    <div class="hole-card waterhole" onclick="openModal(6)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 6</span>
-        <span class="hole-badge badge-water">💧 Waterhole</span>
-      </div>
-      <div class="hole-name">🍻 Pitt Street Brewing</div>
-      <div class="hole-address">Pitt St, Downtown Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Light Beer — TBD by Judge Will</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">💧 No bathroom, no water</div>
-    </div>
-
-    <div class="hole-card" onclick="openModal(7)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 7</span>
-        <span class="hole-badge badge-std">Downtown</span>
-      </div>
-      <div class="hole-name">🌙 Nash</div>
-      <div class="hole-address">Across from Hardware, Downtown Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Blue Moon</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🤬 No cussing</div>
-    </div>
-
-    <div class="hole-card" onclick="openModal(8)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 8</span>
-        <span class="hole-badge badge-std">Downtown</span>
-      </div>
-      <div class="hole-name">🍗 Chicken Mac</div>
-      <div class="hole-address">Downtown Greenville NC</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍺 Michelob</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🤝 All teammates must be touching a teammate at all times</div>
-    </div>
-
-    <div class="hole-card final-hole" onclick="openModal(9)">
-      <div class="hole-header">
-        <span class="hole-number">Hole 9</span>
-        <span class="hole-badge badge-final">🏆 Final</span>
-      </div>
-      <div class="hole-name">🔨 Hardware Bar</div>
-      <div class="hole-address">Downtown Greenville NC · The 19th Hole</div>
-      <div class="info-label">Drink</div>
-      <div class="hole-drink">🍹 Last place team's choice — beer or cocktail</div>
-      <div class="info-label">Rule</div>
-      <div class="hole-rule">🚫 No first names — titles and nicknames only</div>
-    </div>
-
+  <div class="every-hole">
+    <div class="every-hole-title">Every hole</div>
+    <div class="every-hole-item">☝️ No pointing fingers</div>
+    <div class="every-hole-item">📵 No phones in the bars</div>
   </div>
+  <div class="holes-grid" id="holes-grid"></div>
 </div>
 
 <!-- ══════════ MAP ══════════ -->
 <div class="section" id="tab-map">
   <p class="hint">Tap any stop to see full details</p>
-
   <div class="map-wrap">
     <div class="map-header">Greenville NC · 9-Hole Course Route</div>
-
-    <div class="zone-label">— Residential —</div>
-
-    <div class="pin" onclick="openModal(1)">
-      <div class="pin-circle">1</div>
-      <div class="pin-info">
-        <div class="pin-name">🏠 Stratford House</div>
-        <div class="pin-addr">118 Stratford Rd · Arrive 5:30 PM</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line"></div></div>
-
-    <div class="pin water" onclick="openModal(2)">
-      <div class="pin-circle">2</div>
-      <div class="pin-info">
-        <div class="pin-name">🏠 Kyle's House</div>
-        <div class="pin-addr">201 N Summit St · 💧 Waterhole</div>
-      </div>
-    </div>
-
-    <div class="zone-label" style="margin-top:18px;">— The Grid —</div>
-
-    <div class="pin" onclick="openModal(3)">
-      <div class="pin-circle">3</div>
-      <div class="pin-info">
-        <div class="pin-name">🔥 Angus Grill</div>
-        <div class="pin-addr">The Grid, Greenville NC</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line"></div></div>
-
-    <div class="pin" onclick="openModal(4)">
-      <div class="pin-circle">4</div>
-      <div class="pin-info">
-        <div class="pin-name">🏌️ Christy's Pub</div>
-        <div class="pin-addr">The Grid, Greenville NC</div>
-      </div>
-    </div>
-
-    <div class="cross-connector">
-      <div class="cross-line"></div>
-      <span class="cross-label">→ heading downtown →</span>
-      <div class="cross-line"></div>
-    </div>
-
-    <div class="zone-label" style="margin-top:0;">— Downtown —</div>
-
-    <div class="pin" onclick="openModal(5)">
-      <div class="pin-circle">5</div>
-      <div class="pin-info">
-        <div class="pin-name">🔨 Hardware Bar</div>
-        <div class="pin-addr">Downtown Greenville NC</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line water"></div></div>
-
-    <div class="pin water" onclick="openModal(6)">
-      <div class="pin-circle">6</div>
-      <div class="pin-info">
-        <div class="pin-name">🍻 Pitt Street Brewing</div>
-        <div class="pin-addr">Pitt St, Downtown · 💧 Waterhole</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line"></div></div>
-
-    <div class="pin" onclick="openModal(7)">
-      <div class="pin-circle">7</div>
-      <div class="pin-info">
-        <div class="pin-name">🌙 Nash</div>
-        <div class="pin-addr">Across from Hardware, Downtown</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line"></div></div>
-
-    <div class="pin" onclick="openModal(8)">
-      <div class="pin-circle">8</div>
-      <div class="pin-info">
-        <div class="pin-name">🍗 Chicken Mac</div>
-        <div class="pin-addr">Downtown Greenville NC</div>
-      </div>
-    </div>
-
-    <div class="v-connector"><div class="v-line final"></div></div>
-
-    <div class="pin final" onclick="openModal(9)">
-      <div class="pin-circle">9</div>
-      <div class="pin-info">
-        <div class="pin-name">🏆 Hardware Bar — Final Hole</div>
-        <div class="pin-addr">Downtown Greenville NC · The 19th Hole</div>
-      </div>
-    </div>
-
-    <div class="map-legend">
-      <span><span class="leg-dot" style="background:var(--green-dark);"></span> Standard</span>
-      <span><span class="leg-dot" style="background:#2a6a8e;"></span> Waterhole</span>
-      <span><span class="leg-dot" style="background:#8a5010;"></span> Final Hole</span>
-    </div>
+    <div id="map-route"></div>
   </div>
 </div>
 
@@ -330,8 +120,8 @@
     <div class="judge-icon">⚖️</div>
     <div>
       <div class="judge-title">Course Commissioner & Judge</div>
-      <div class="judge-name">Will</div>
-      <div class="judge-desc">Final say on all rulings. You can appeal. He still wins.</div>
+      <div class="judge-name">Tolson</div>
+      <div class="judge-desc">Final say on all rulings. You can appeal. Tolson still wins.</div>
     </div>
   </div>
 
@@ -339,16 +129,17 @@
 
   <div class="rules-group">
     <div class="rules-group-title">Course Conduct</div>
-    <div class="rule-item"><div class="rule-icon">📱</div><div class="rule-text"><strong>Phones away inside every bar.</strong> You can check your phone between stops — and only between stops.</div></div>
+    <div class="rule-item"><div class="rule-icon">☝️</div><div class="rule-text"><strong>No pointing fingers.</strong> Applies on every hole. <span class="stroke-badge">+1 if broken</span></div></div>
+    <div class="rule-item"><div class="rule-icon">📵</div><div class="rule-text"><strong>No phones in the bars.</strong> Check your phone between stops — and only between stops. <span class="stroke-badge">+1 if broken</span></div></div>
     <div class="rule-item"><div class="rule-icon">👔</div><div class="rule-text"><strong>Golf attire encouraged.</strong> Polos, flat caps, argyle socks. The more ridiculous the better.</div></div>
   </div>
 
   <div class="rules-group">
     <div class="rules-group-title">How Scoring Works</div>
     <div class="rule-item"><div class="rule-icon">🍺</div><div class="rule-text"><strong>Each sip or gulp = 1 stroke.</strong> Fewer sips = lower score = better golfer. That's the whole game.</div></div>
-    <div class="rule-item"><div class="rule-icon">📝</div><div class="rule-text"><strong>Will keeps the official scorecard.</strong> His numbers are the only numbers that count.</div></div>
+    <div class="rule-item"><div class="rule-icon">📝</div><div class="rule-text"><strong>Tolson keeps the official scorecard.</strong> Their numbers are the only numbers that count.</div></div>
     <div class="rule-item"><div class="rule-icon">🏆</div><div class="rule-text"><strong>Lowest total score wins.</strong> Just like real golf — except the hazards are drinks.</div></div>
-    <div class="rule-item"><div class="rule-icon">⛳</div><div class="rule-text"><strong>Hole 1 is the only hole with a par</strong> — Par 4 on the 40oz. No par anywhere else.</div></div>
+    <div class="rule-item"><div class="rule-icon">👥</div><div class="rule-text"><strong>Some holes score by team.</strong> Relay and race holes award strokes to the whole team.</div></div>
   </div>
 
   <div class="rules-group">
@@ -358,30 +149,22 @@
       <tbody>
         <tr><td>Falling over</td><td class="strokes">+1</td></tr>
         <tr><td>Spilling a drink</td><td class="strokes">+1</td></tr>
-        <tr><td>Breaking a house rule (standard hole)</td><td class="strokes">+1</td></tr>
-        <tr><td>Breaking a house rule (Waterhole)</td><td class="strokes">+2</td></tr>
+        <tr><td>Breaking a house rule</td><td class="strokes">+1</td></tr>
         <tr><td>Kicked out after finishing drink</td><td class="strokes">+2</td></tr>
-        <tr><td>Kicked out before finishing drink</td><td class="strokes dq">Team DQ 🚫</td></tr>
+        <tr><td>Kicked out before finishing drink</td><td class="strokes dq">+50 (DQ)</td></tr>
+        <tr><td>Disqualified (any reason)</td><td class="strokes">+50</td></tr>
       </tbody>
     </table>
   </div>
 
   <div class="rules-group">
     <div class="rules-group-title">Hole-by-Hole Rules at a Glance</div>
-    <div class="rule-item"><div class="rule-icon">1️⃣</div><div class="rule-text"><strong>Stratford House</strong> — Teammate feeds you your drink <span class="stroke-badge">+1 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">2️⃣</div><div class="rule-text"><strong>Kyle's House</strong> — 💧 No bathroom, no water, no pointing <span class="stroke-badge">+2 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">3️⃣</div><div class="rule-text"><strong>Angus Grill</strong> — Left hand only <span class="stroke-badge">+1 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">4️⃣</div><div class="rule-text"><strong>Christy's Pub</strong> — Race hole: strokes = finishing position (1st=1, 2nd=2, etc.)</div></div>
-    <div class="rule-item"><div class="rule-icon">5️⃣</div><div class="rule-text"><strong>Hardware</strong> — No speaking until drink is finished <span class="stroke-badge">+1 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">6️⃣</div><div class="rule-text"><strong>Pitt Street Brewing</strong> — 💧 No bathroom, no water <span class="stroke-badge">+2 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">7️⃣</div><div class="rule-text"><strong>Nash</strong> — No cussing <span class="stroke-badge">+1 per offense</span></div></div>
-    <div class="rule-item"><div class="rule-icon">8️⃣</div><div class="rule-text"><strong>Chicken Mac</strong> — Teammates touching at all times <span class="stroke-badge">+1 if broken</span></div></div>
-    <div class="rule-item"><div class="rule-icon">9️⃣</div><div class="rule-text"><strong>Hardware (Final)</strong> — No first names <span class="stroke-badge">+1 if broken</span></div></div>
+    <div id="rules-holes"></div>
   </div>
 
   <div class="final-challenge">
     <div class="final-challenge-title">🏁 Last Place Lifeline — The 19th Hole Save</div>
-    <div class="final-challenge-desc">Dead last after 9 holes? You get one shot at redemption. Complete a <strong>group-approved challenge</strong> and drop <strong>5 strokes</strong> from your total. The group votes. Will approves. No complaints about the challenge.</div>
+    <div class="final-challenge-desc">Dead last going into the final holes? From hole 7 on you get one shot at redemption. Complete a <strong>group-approved challenge</strong> and drop <strong>5 strokes</strong> from your total. The group votes. Tolson approves. No complaints about the challenge.</div>
   </div>
 
   <div class="attire-box">
@@ -400,12 +183,12 @@
     <div class="judge-icon">⚖️</div>
     <div>
       <div class="judge-title">Course Commissioner</div>
-      <div class="judge-name">Will</div>
+      <div class="judge-name">Tolson</div>
       <div class="judge-desc">Scorekeeper · Judge · Final Authority</div>
     </div>
   </div>
 
-  <p class="hint">5 teams · 10 players · 9 holes · one champion</p>
+  <p class="hint" id="teams-hint"></p>
 
   <div class="teams-grid" id="teams-grid"></div>
 

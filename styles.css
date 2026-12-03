@@ -413,9 +413,41 @@ body {
 .toggle.on.lifeline { background: #f3e8fb; border-color: #d4b8f0; color: #6b2d8b; }
 .toggle.on.dq { background: var(--red-bg); border-color: #e8b4ae; color: var(--red-soft); }
 
+/* ── SHARED ── */
+.team-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; border: 1.5px solid var(--border); vertical-align: middle; margin-right: 6px; flex-shrink: 0; }
+.modal-rule { white-space: pre-line; }
+
+.every-hole { background: var(--white); border: 1.5px solid var(--border); border-left: 4px solid var(--green-mid); border-radius: 8px; padding: 12px 14px; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.every-hole-title { width: 100%; font-size: 0.63rem; font-weight: 700; letter-spacing: 2px; color: var(--text-light); text-transform: uppercase; }
+.every-hole-item { font-size: 0.82rem; font-weight: 600; color: var(--green-dark); background: var(--green-pale); padding: 4px 11px; border-radius: 20px; }
+
+/* ── SCORECARD EXTRAS ── */
+.sc-team-name { display: flex; align-items: center; font-weight: 700; font-size: 0.8rem; text-transform: uppercase; letter-spacing: 1.5px; color: var(--text-dark); min-width: 0; }
+.sc-teamstrokes { background: var(--green-faint); border-radius: 8px; padding: 8px; border-top: none; }
+.hole-note { background: #fff8e1; border: 1px solid #f0d78c; color: #6b4f00; border-radius: 6px; padding: 8px 10px; margin-top: 8px; }
+.hole-edit-btn { margin-top: 10px; color: var(--green-mid); font: 600 0.8rem 'Inter', sans-serif; background: none; border: 1.5px solid var(--border); border-radius: 14px; padding: 6px 12px; cursor: pointer; }
+.hole-form { display: grid; gap: 8px; }
+.hole-form textarea.field { min-height: 70px; resize: vertical; }
+.form-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+.form-actions .primary-btn { margin-top: 0; }
+.secondary-btn { width: 100%; padding: 13px; border: 1.5px solid var(--border); border-radius: 10px; background: var(--white); color: var(--text-mid); font: 700 0.95rem 'Inter', sans-serif; letter-spacing: 1px; cursor: pointer; }
+
+/* ── MANAGE ── */
+.mg-team { background: var(--white); border: 1.5px solid var(--border); border-radius: 10px; padding: 14px; margin-bottom: 12px; }
+.mg-team-head { display: grid; grid-template-columns: 1fr auto; gap: 8px; align-items: center; margin-bottom: 10px; }
+.mg-team-name { font-weight: 700; }
+.mg-color { width: 44px; height: 44px; border: 1.5px solid var(--border); border-radius: 8px; padding: 2px; background: var(--white); cursor: pointer; }
+.mg-player { display: grid; grid-template-columns: 1fr 110px 36px; gap: 6px; align-items: center; margin-bottom: 6px; }
+.mg-team .field { padding: 10px; min-width: 0; }
+.mg-team .field.mg-move { padding: 10px 6px; font-size: 0.85rem; }
+.mg-remove { width: 36px; height: 36px; border-radius: 8px; border: 1.5px solid #e8b4ae; background: var(--red-bg); color: var(--red-soft); font-weight: 700; cursor: pointer; }
+.mg-add { display: grid; grid-template-columns: 1fr auto; gap: 6px; margin-top: 8px; }
+.small-btn { padding: 0 16px; border-radius: 8px; border: none; background: var(--green-mid); color: var(--white); font: 700 0.85rem 'Inter', sans-serif; cursor: pointer; }
+
 @media (max-width: 500px) {
   .holes-grid { grid-template-columns: 1fr; }
   .teams-grid { grid-template-columns: 1fr 1fr; }
   .hole-picker { gap: 4px; }
   .stepper-row button { width: 32px; }
+  .mg-player { grid-template-columns: 1fr 92px 36px; }
 }
