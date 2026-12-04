@@ -40,7 +40,7 @@ function openModal(n) {
   const h = state.holes.find((x) => x.number === n);
   if (!h) return;
   document.getElementById('modal-box').className = n === 9 ? 'modal final' : 'modal';
-  document.getElementById('m-tag').textContent = `Hole ${n}` + (h.badge ? ` · ${h.badge}` : '');
+  document.getElementById('m-tag').textContent = `Hole ${n}` + (h.par ? ` · Par ${h.par}` : '') + (h.badge ? ` · ${h.badge}` : '');
   const v = venue(h);
   document.getElementById('m-title').textContent = v.name;
   document.getElementById('m-addr').textContent = '📍 ' + v.address + (backupLine(h) ? '\n' + backupLine(h) : '');

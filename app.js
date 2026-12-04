@@ -164,6 +164,20 @@ const scoreOf = (playerId, hole) => state.scores.get(scoreKey(playerId, hole));
 const teamScoreOf = (teamId, hole) => state.teamScores.get(scoreKey(teamId, hole));
 const pointsOf = (s) => (s ? s.strokes + s.penalties : 0);
 const holeByNumber = (n) => state.holes.find((h) => h.number === n);
+const parText = (h) => (h && h.par ? ` · Par ${h.par}` : '');
+
+// A player against par over the holes they've played up to thruHole: "E", "+3", "−1".
+function playerToPar(playerId, thruHole = 9) {
+  let diff = 0;
+  let played = false;
+  HOLE_NUMBERS.filter((n) => n <= thruHole).forEach((n) => {
+    const s = scoreOf(playerId, n);
+    const h = holeByNumber(n);
+    if (s && h && h.par) { diff += pointsOf(s) - h.par; played = true; }
+  });
+  if (!played) return '';
+  return diff === 0 ? 'E' : diff > 0 ? `+${diff}` : `−${-diff}`;
+}
 
 function teamHoleTotal(teamId, hole) {
   const rows = playersOf(teamId).map((p) => scoreOf(p.id, hole)).filter(Boolean);
@@ -249,7 +263,7 @@ function renderCourse() {
     return `
       <div class="hole-card${final ? ' final-hole' : ''}" onclick="openModal(${h.number})">
         <div class="hole-header">
-          <span class="hole-number">Hole ${h.number}</span>
+          <span class="hole-number">Hole ${h.number}${parText(h)}</span>
           ${h.badge ? `<span class="hole-badge ${final ? 'badge-final' : 'badge-std'}">${esc(h.badge)}</span>` : ''}
         </div>
         <div class="hole-name">${esc(v.name)}</div>
@@ -351,7 +365,7 @@ function renderMapStrip() {
     const v = venue(h);
     return `
     <div class="map-card${h.number === 9 ? ' final' : ''}${h.number === mapHole ? ' active' : ''}" data-map-hole="${h.number}">
-      <div class="map-card-top"><span class="map-card-num">${h.number}</span>Hole ${h.number} of 9</div>
+      <div class="map-card-top"><span class="map-card-num">${h.number}</span>Hole ${h.number} of 9${parText(h)}</div>
       <div class="map-card-name">${esc(v.name)}</div>
       <div class="map-card-addr">${esc(v.address)}</div>
       ${backupLine(h) ? `<div class="hole-backup${v.backup ? ' on' : ''}">${esc(backupLine(h))}</div>` : ''}
@@ -428,7 +442,7 @@ $('map-next').addEventListener('click', () => focusHole(Math.min(state.holes.len
 
 function renderRulesHoles() {
   $('rules-holes').innerHTML = state.holes.map((h) => `
-    <div class="rule-item"><div class="rule-icon">${h.number}.</div><div class="rule-text"><strong>${esc(venue(h).name)}</strong> — ${h.rule ? esc(h.rule) : 'House rules only'}${backupLine(h) ? `<br><span class="rule-backup">${esc(backupLine(h))}</span>` : ''}${h.number === RACE_HOLE ? raceTableHtml() : ''}</div></div>`
+    <div class="rule-item"><div class="rule-icon">${h.number}.</div><div class="rule-text"><strong>${esc(venue(h).name)}</strong>${h.par ? ` (par ${h.par})` : ''} —${h.rule ? esc(h.rule) : 'House rules only'}${backupLine(h) ? `<br><span class="rule-backup">${esc(backupLine(h))}</span>` : ''}${h.number === RACE_HOLE ? raceTableHtml() : ''}</div></div>`
   ).join('');
 }
 
@@ -538,6 +552,9 @@ function renderHoleInfo() {
         <input class="field" id="hf-address" value="${esc(h.address)}">
         <label class="field-label" for="hf-drink">Drink</label>
         <input class="field" id="hf-drink" value="${esc(h.drink)}">
+        ${'par' in h ? `
+        <label class="field-label" for="hf-par">Par</label>
+        <input class="field" id="hf-par" type="number" min="1" max="20" inputmode="numeric" value="${h.par}">` : ''}
         <label class="field-label" for="hf-badge">Badge</label>
         <input class="field" id="hf-badge" value="${esc(h.badge)}">
         <label class="field-label" for="hf-rule">Rule</label>
@@ -563,7 +580,7 @@ function renderHoleInfo() {
     ? `<button class="hole-edit-btn backup-btn${v.backup ? ' on' : ''}" data-toggle-backup>${v.backup ? `↩ Back to ${esc(h.name)}` : `↪ Can't get in? Switch to ${esc(h.backup_name)}`}</button>`
     : '';
   info.innerHTML = `
-    <strong>Hole ${h.number} · ${esc(v.name)}</strong><br>
+    <strong>Hole ${h.number} · ${esc(v.name)}${parText(h)}</strong><br>
     ${esc(v.address)}<br>
     ${backupLine(h) ? `<span class="rule-backup">${esc(backupLine(h))}</span><br>` : ''}
     🍺 ${esc(h.drink)}
@@ -709,6 +726,10 @@ async function saveHole(e) {
   if (!fields.name) return;
   const note = $('hf-note').value.trim();
   const prev = holeByNumber(number);
+  if (prev && 'par' in prev) {
+    const par = Number($('hf-par').value);
+    if (Number.isInteger(par) && par > 0) fields.par = par;
+  }
   if (prev && 'use_backup' in prev) {
     fields.backup_name = $('hf-backup-name').value.trim() || null;
     fields.backup_address = $('hf-backup-address').value.trim() || null;
@@ -947,23 +968,58 @@ function lineDataset(label, data, color) {
 // Everyone playing for a scored team.
 const fieldPlayers = () => scoredTeams().flatMap((t) => playersOf(t.id));
 
+const FIELD_GREY = 'rgba(255,255,255,0.16)';
+const FIELD_HOVER = 'rgba(255,255,255,0.85)';
+const LEADER_GOLD = '#ffc928';
+
+// Lowest total among players with a score (first one on a tie), or null before scoring.
+function clubhouseLeader() {
+  const scored = fieldPlayers().filter((p) => playerHoleSeries(p.id).some((v) => v !== null));
+  if (!scored.length) return null;
+  return scored.reduce((best, p) => (playerTotal(p.id) < playerTotal(best.id) ? p : best)).id;
+}
+
 // One player's running total (neon) against every other player (faint grey) and the
-// field average (dashed). Grey lines are background only: no glow, label, dot or tooltip.
+// clubhouse leader (gold). Grey lines have no label or dot, but still show stats on hover.
 function playerVsFieldDatasets(player) {
-  const runs = new Map(fieldPlayers().map((p) => [p.id, runningTotals(playerHoleSeries(p.id))]));
-  const others = [...runs].filter(([id]) => id !== player.id).map(([id, data]) => ({
-    ...lineDataset(state.players.find((p) => p.id === id).name, data, 'rgba(255,255,255,0.16)'),
-    borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, background: true,
+  const leaderId = clubhouseLeader();
+  const isLeader = player.id === leaderId;
+  const others = fieldPlayers().filter((p) => p.id !== player.id && p.id !== leaderId).map((p) => ({
+    ...lineDataset(p.name, runningTotals(playerHoleSeries(p.id)), FIELD_GREY),
+    borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10, background: true, playerId: p.id,
   }));
-  const average = HOLE_NUMBERS.map((_, i) => {
-    const vals = [...runs.values()].map((d) => d[i]).filter((v) => v !== null);
-    return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+  const sets = [...others];
+  if (leaderId && !isLeader) {
+    sets.push({ ...lineDataset('Clubhouse leader', runningTotals(playerHoleSeries(leaderId)), LEADER_GOLD), playerId: leaderId });
+  }
+  sets.push({
+    ...lineDataset(isLeader ? `${player.name} · Clubhouse leader` : player.name, runningTotals(playerHoleSeries(player.id)), isLeader ? LEADER_GOLD : SERIES_COLORS[0]),
+    playerId: player.id,
   });
+  return sets;
+}
+
+// Tooltip lines for a player's point: running total, that hole's score, rank.
+function playerTooltip(item) {
+  const id = item.dataset.playerId;
+  const s = scoreOf(id, Number(item.label));
+  const rank = playerRank(id);
   return [
-    ...others,
-    { ...lineDataset('Field avg', average, '#ffffff'), borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, noPulse: true },
-    lineDataset(player.name, runningTotals(playerHoleSeries(player.id)), SERIES_COLORS[0]),
-  ];
+    `Total: ${item.formattedValue}${playerToPar(id, Number(item.label)) ? ` (${playerToPar(id, Number(item.label))})` : ''}`,
+    s ? `This hole: ${pointsOf(s)} (${s.strokes} strokes + ${s.penalties} pen)` : 'This hole: –',
+    rank ? `Rank: ${ordinal(rank.rank)} of ${rank.of}` : '',
+  ].filter(Boolean);
+}
+
+// Brighten the grey line under the pointer so you can see whose it is.
+function highlightHovered(_event, active, chart) {
+  const idx = active.length ? active[0].datasetIndex : null;
+  if (idx === chart.$hovered) return;
+  chart.$hovered = idx;
+  chart.data.datasets.forEach((ds, i) => {
+    if (ds.background) ds.borderColor = i === idx ? FIELD_HOVER : FIELD_GREY;
+  });
+  chart.update('none');
 }
 
 // Rank among players with at least one score; lowest total is 1st, ties share a rank.
@@ -1029,10 +1085,10 @@ function renderTracking(replay = false) {
   const thru = lastScoredHole();
   const thruText = state.scores.size || state.teamScores.size ? ` Thru hole ${thru}.` : '';
   $('tracking-hint').textContent = (player
-    ? `${player.name}'s running total against every player in the field. Lower is better.`
+    ? `${player.name}'s running total against every player in the field. Lower is better. Hover or tap any line for that player's stats.`
     : 'Each team\'s running total after every hole. Tap a player to see their scores.') + thruText;
   $('tracking-note').textContent = player
-    ? 'Grey lines are the other players; the dashed line is the field average. Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
+    ? 'Grey lines are the other players; gold is the clubhouse leader (lowest total). Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
     : 'Lines count strokes, penalties and team strokes. Lifeline −5 and DQ +50 show on the leaderboard total. For the numbers, see Leaderboard → Hole by Hole.';
 
   const datasets = player
@@ -1041,7 +1097,7 @@ function renderTracking(replay = false) {
 
   const anyData = datasets.some((d) => d.data.some((v) => v !== null));
   $('tracking-empty').hidden = anyData;
-  drawTrackingChart(datasets, replay);
+  drawTrackingChart(datasets, replay, !!player);
   renderTrackingDetail(player);
   renderTrackingPlayers();
 }
@@ -1051,7 +1107,8 @@ function onTrackingShown() {
   requestAnimationFrame(() => renderTracking(true));
 }
 
-function drawTrackingChart(datasets, replay) {
+// playerView: one line at a time on hover (14 players is too many for one tooltip).
+function drawTrackingChart(datasets, replay, playerView) {
   if (typeof Chart === 'undefined') return; // chart library failed to load; tables still work
   if (trackingChart && !replay) {
     trackingChart.data.datasets = datasets;
@@ -1071,7 +1128,8 @@ function drawTrackingChart(datasets, replay) {
       maintainAspectRatio: false,
       animation: reducedMotion ? { onComplete: placePulses } : drawInAnimation(),
       layout: { padding: { right: 64, top: 8 } },
-      interaction: { mode: 'index', intersect: false },
+      interaction: playerView ? { mode: 'nearest', axis: 'xy', intersect: false } : { mode: 'index', intersect: false },
+      onHover: playerView ? highlightHovered : undefined,
       plugins: {
         legend: {
           position: 'top', align: 'start',
@@ -1081,12 +1139,19 @@ function drawTrackingChart(datasets, replay) {
           },
         },
         tooltip: {
-          filter: (item) => !item.dataset.background,
+          // In the player view, players tied at a point would stack up; show only the nearest one.
+          filter: playerView ? (_item, i) => i === 0 : undefined,
+          displayColors: !playerView,
           callbacks: {
             title: (items) => {
               const h = holeByNumber(Number(items[0].label));
-              return `Hole ${items[0].label}${h ? ` · ${venue(h).name}` : ''}`;
+              const hole = `Hole ${items[0].label}${h ? ` · ${venue(h).name}` : ''}`;
+              const p = state.players.find((x) => x.id === items[0].dataset.playerId);
+              if (!p) return hole;
+              const team = state.teams.find((t) => t.id === p.team_id);
+              return [`${p.name}${team ? ` · ${team.name}` : ''}`, hole];
             },
+            label: (item) => (item.dataset.playerId ? playerTooltip(item) : `${item.dataset.label}: ${item.formattedValue}`),
           },
         },
       },
@@ -1122,7 +1187,7 @@ function renderTrackingDetail(player) {
         <div class="track-name">${esc(player.name)}</div>
         <div class="track-team">${team ? `${teamDot(team)}${esc(team.name)}` : 'No team'}</div>
       </div>
-      <div class="track-total"><span>Total</span>${playerTotal(player.id)}${rank ? `<em>${ordinal(rank.rank)} of ${rank.of}</em>` : ''}</div>
+      <div class="track-total"><span>Total</span>${playerTotal(player.id)}${rank ? `<em>${ordinal(rank.rank)} of ${rank.of}${playerToPar(player.id) ? ` · ${playerToPar(player.id)}` : ''}</em>` : ''}</div>
     </div>
     <div class="table-scroll"><table class="hole-table track-table">
       <tr><th>#</th><th>Bar</th><th>Strokes</th><th>Pen.</th><th>Score</th><th>Total</th></tr>
