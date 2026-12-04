@@ -183,7 +183,7 @@ function teamHoleTotal(teamId, hole) {
   const rows = playersOf(teamId).map((p) => scoreOf(p.id, hole)).filter(Boolean);
   const team = teamScoreOf(teamId, hole);
   if (!rows.length && !team) return null;
-  return rows.reduce((sum, r) => sum + pointsOf(r), 0) + (team ? team.strokes : 0);
+  return rows.reduce((sum, r) => sum + pointsOf(r), 0) + (team ? team.strokes + (team.penalties || 0) : 0);
 }
 
 function teamSummary(team) {
@@ -581,8 +581,8 @@ function renderScorecard() {
         </div>
         <div class="sc-player sc-teamstrokes">
           <span class="sc-name">Team strokes</span>
-          ${stepper('Team', `data-team="${t.id}" data-field="team"`, team ? team.strokes : 0, '')}
-          <div></div>
+          ${stepper('Team', `data-team="${t.id}" data-field="team" data-team-field="strokes"`, team ? team.strokes : 0, '')}
+          ${stepper('Penalty', `data-team="${t.id}" data-field="team" data-team-field="penalties"`, team ? team.penalties || 0 : 0, ' pen')}
         </div>
         ${players}
         ${showFlags ? `
@@ -746,11 +746,12 @@ function changeScore(playerId, field, delta) {
   }, 400));
 }
 
-function changeTeamScore(teamId, delta) {
+// field: 'strokes' (relay placings, bets) or 'penalties' (team penalty strokes).
+function changeTeamScore(teamId, field, delta) {
   const hole = state.hole;
   const k = scoreKey(teamId, hole);
-  const cur = state.teamScores.get(k) || { team_id: teamId, hole, strokes: 0 };
-  state.teamScores.set(k, { ...cur, strokes: Math.max(0, cur.strokes + delta) });
+  const cur = state.teamScores.get(k) || { team_id: teamId, hole, strokes: 0, penalties: 0 };
+  state.teamScores.set(k, { ...cur, [field]: Math.max(0, (cur[field] || 0) + delta) });
   renderAll();
 
   setSaveStatus('Saving…');
@@ -759,7 +760,7 @@ function changeTeamScore(teamId, delta) {
   pendingSaves.set(pk, setTimeout(async () => {
     const row = state.teamScores.get(k);
     const { error } = await sb.from('team_scores').upsert({
-      team_id: teamId, hole, strokes: row.strokes, updated_at: new Date().toISOString(),
+      team_id: teamId, hole, strokes: row.strokes, penalties: row.penalties || 0, updated_at: new Date().toISOString(),
     });
     pendingSaves.delete(pk);
     setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
@@ -963,7 +964,7 @@ $('scorecard').addEventListener('click', (e) => {
   const step = e.target.closest('[data-delta]');
   if (step) {
     const delta = Number(step.dataset.delta);
-    if (step.dataset.field === 'team') return changeTeamScore(Number(step.dataset.team), delta);
+    if (step.dataset.field === 'team') return changeTeamScore(Number(step.dataset.team), step.dataset.teamField, delta);
     return changeScore(Number(step.dataset.player), step.dataset.field, delta);
   }
   const flag = e.target.closest('[data-flag]');
