@@ -82,8 +82,12 @@
     <button class="back-btn" id="tracking-back" hidden>← All teams</button>
   </div>
   <p class="hint" id="tracking-hint"></p>
-  <div class="chart-card">
-    <div class="chart-wrap"><canvas id="tracking-chart" role="img" aria-label="Running score after each hole"></canvas></div>
+  <div class="chart-card neon">
+    <button class="neon-back" id="tracking-back-big" hidden>← Back to team graph</button>
+    <div class="chart-wrap">
+      <canvas id="tracking-chart" role="img" aria-label="Running score after each hole"></canvas>
+      <div class="pulse-layer" id="pulse-layer" aria-hidden="true"></div>
+    </div>
     <div class="chart-empty" id="tracking-empty">No scores yet. Lines appear as Tolson enters scores.</div>
   </div>
   <p class="chart-note" id="tracking-note"></p>

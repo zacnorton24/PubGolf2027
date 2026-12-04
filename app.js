@@ -880,11 +880,14 @@ $('manage').addEventListener('keydown', (e) => {
 
 /* ── TRACKING ── */
 
-// Validated categorical palette (dataviz default), assigned by team order so a
-// team keeps its line colour. Team colours themselves can be white, so they
-// only appear as the dot beside the name.
-const SERIES_COLORS = ['#2a78d6', '#eb6834', '#1baf7a', '#eda100', '#e87ba4', '#008300', '#6250d6', '#e34948'];
+// Neon on black, assigned by team order so a team keeps its line colour. The first four
+// pass the colour-blind separation and contrast checks on this surface; they are brighter
+// than the usual lightness band on purpose. Lines are also labelled by name.
+const SERIES_COLORS = ['#00e5ff', '#ff2fd2', '#b6ff3b', '#ff9f1c', '#b388ff', '#ff5c5c'];
+const CHART_SURFACE = '#050806';
+const DRAW_IN_MS = 1400; // the lines draw themselves in over this long
 let trackingChart = null;
+const reducedMotion = window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
 function runningTotals(perHole) {
   let sum = 0;
@@ -905,7 +908,7 @@ const endLabels = {
     const { ctx } = chart;
     ctx.save();
     ctx.font = '600 11px Inter, sans-serif';
-    ctx.fillStyle = '#1a2e1e';
+    ctx.fillStyle = '#e8f0ea';
     ctx.textBaseline = 'middle';
     const labels = [];
     chart.data.datasets.forEach((ds, i) => {
@@ -925,25 +928,83 @@ const endLabels = {
   },
 };
 
+// Neon glow: blur each line in its own colour.
+const neonGlow = {
+  id: 'neonGlow',
+  beforeDatasetDraw(chart, { meta }) {
+    chart.ctx.save();
+    chart.ctx.shadowColor = meta.dataset.options.borderColor;
+    chart.ctx.shadowBlur = 12;
+  },
+  afterDatasetDraw(chart) { chart.ctx.restore(); },
+};
+
+// Keep the blinking end dots on their points when the chart changes size.
+const pulseTracker = {
+  id: 'pulseTracker',
+  resize() { requestAnimationFrame(placePulses); },
+};
+
 function lineDataset(label, data, color) {
   return {
     label, data,
     borderColor: color, backgroundColor: color,
-    borderWidth: 2, tension: 0, spanGaps: true,
-    pointRadius: 4, pointHoverRadius: 6,
-    pointBorderColor: '#ffffff', pointBorderWidth: 2,
+    borderWidth: 2.5, tension: 0, spanGaps: true,
+    pointRadius: 3, pointHoverRadius: 6,
+    pointBackgroundColor: color, pointBorderColor: CHART_SURFACE, pointBorderWidth: 1.5,
   };
 }
 
-function renderTracking() {
+const lastIndex = (data) => data.reduce((idx, v, j) => (v === null ? idx : j), -1);
+
+// A blinking dot at the end of each line, on the last hole with a score.
+function placePulses() {
+  const layer = $('pulse-layer');
+  if (!trackingChart || !layer) return;
+  layer.innerHTML = trackingChart.data.datasets.map((ds, i) => {
+    const meta = trackingChart.getDatasetMeta(i);
+    const last = lastIndex(ds.data);
+    if (meta.hidden || last < 0 || !meta.data[last]) return '';
+    const { x, y } = meta.data[last].getProps(['x', 'y'], true);
+    return `<span class="pulse" style="left:${x}px;top:${y}px;--c:${ds.borderColor}"></span>`;
+  }).join('');
+}
+
+function clearPulses() { $('pulse-layer').innerHTML = ''; }
+
+// Chart.js "progressive line": each point appears after the one before it.
+function drawInAnimation() {
+  const step = DRAW_IN_MS / HOLE_NUMBERS.length;
+  const previousY = (ctx) => (ctx.index === 0
+    ? ctx.chart.scales.y.getPixelForValue(0)
+    : ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.index - 1].getProps(['y'], true).y);
+  const delay = (key) => (ctx) => {
+    if (ctx.type !== 'data' || ctx[key]) return 0;
+    ctx[key] = true;
+    return ctx.index * step;
+  };
+  return {
+    x: { type: 'number', easing: 'linear', duration: step, from: NaN, delay: delay('xStarted') },
+    y: { type: 'number', easing: 'linear', duration: step, from: previousY, delay: delay('yStarted') },
+    onProgress: clearPulses,
+    onComplete: placePulses,
+  };
+}
+
+// replay: draw the lines in from scratch (opening the tab, switching views).
+// Otherwise live updates just move the lines.
+function renderTracking(replay = false) {
   const player = state.players.find((p) => p.id === state.trackPlayer);
   if (state.trackPlayer && !player) state.trackPlayer = null;
 
   $('tracking-back').hidden = !player;
+  $('tracking-back-big').hidden = !player;
   $('tracking-title').textContent = player ? `Tracking · ${player.name}` : 'Tracking';
-  $('tracking-hint').textContent = player
+  const thru = lastScoredHole();
+  const thruText = state.scores.size || state.teamScores.size ? ` Thru hole ${thru}.` : '';
+  $('tracking-hint').textContent = (player
     ? 'Strokes + penalties on each hole, and the running total.'
-    : 'Each team\'s running total after every hole. Tap a player to see their scores.';
+    : 'Each team\'s running total after every hole. Tap a player to see their scores.') + thruText;
   $('tracking-note').textContent = player
     ? 'Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
     : 'Lines count strokes, penalties and team strokes. Lifeline −5 and DQ +50 show on the leaderboard total. For the numbers, see Leaderboard → Hole by Hole.';
@@ -957,31 +1018,39 @@ function renderTracking() {
 
   const anyData = datasets.some((d) => d.data.some((v) => v !== null));
   $('tracking-empty').hidden = anyData;
-  drawTrackingChart(datasets);
+  drawTrackingChart(datasets, replay);
   renderTrackingDetail(player);
   renderTrackingPlayers();
 }
 
-function drawTrackingChart(datasets) {
+// Called by showTab: draw the lines in every time the tab opens.
+function onTrackingShown() {
+  requestAnimationFrame(() => renderTracking(true));
+}
+
+function drawTrackingChart(datasets, replay) {
   if (typeof Chart === 'undefined') return; // chart library failed to load; tables still work
-  if (trackingChart) {
+  if (trackingChart && !replay) {
     trackingChart.data.datasets = datasets;
     trackingChart.update('none');
+    placePulses();
     return;
   }
+  if (trackingChart) trackingChart.destroy();
+  clearPulses();
   Chart.defaults.font.family = 'Inter, sans-serif';
-  Chart.defaults.color = '#6a8a72';
+  Chart.defaults.color = '#8fa597';
   trackingChart = new Chart($('tracking-chart'), {
     type: 'line',
     data: { labels: HOLE_NUMBERS.map(String), datasets },
-    plugins: [endLabels],
+    plugins: [neonGlow, endLabels, pulseTracker],
     options: {
       maintainAspectRatio: false,
-      animation: false,
+      animation: reducedMotion ? { onComplete: placePulses } : drawInAnimation(),
       layout: { padding: { right: 64, top: 8 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, color: '#3a5a42' } },
+        legend: { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, color: '#d7e3da' } },
         tooltip: {
           callbacks: {
             title: (items) => {
@@ -992,8 +1061,8 @@ function drawTrackingChart(datasets) {
         },
       },
       scales: {
-        x: { title: { display: true, text: 'Hole' }, grid: { display: false } },
-        y: { beginAtZero: true, title: { display: true, text: 'Strokes' }, ticks: { precision: 0 }, grid: { color: '#e6efe8' }, border: { display: false } },
+        x: { title: { display: true, text: 'Hole' }, grid: { display: false }, border: { color: 'rgba(255,255,255,0.15)' } },
+        y: { beginAtZero: true, title: { display: true, text: 'Strokes' }, ticks: { precision: 0 }, grid: { color: 'rgba(255,255,255,0.07)' }, border: { display: false } },
       },
     },
   });
@@ -1050,14 +1119,16 @@ $('tracking-players').addEventListener('click', (e) => {
   const btn = e.target.closest('[data-track]');
   if (!btn) return;
   state.trackPlayer = Number(btn.dataset.track);
-  renderTracking();
+  renderTracking(true);
   $('tab-tracking').scrollIntoView({ behavior: 'smooth' });
 });
 
-$('tracking-back').addEventListener('click', () => {
+function backToTeamGraph() {
   state.trackPlayer = null;
-  renderTracking();
-});
+  renderTracking(true);
+}
+$('tracking-back').addEventListener('click', backToTeamGraph);
+$('tracking-back-big').addEventListener('click', backToTeamGraph);
 
 /* ── PLAYER PHOTOS (referee) ── */
 
