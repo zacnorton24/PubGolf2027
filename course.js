@@ -7,8 +7,8 @@ const RACE_HOLE = 4;
 // Where a hole is being played: its backup bar once the referee switches to it.
 function venue(h) {
   return h.use_backup && h.backup_name
-    ? { name: h.backup_name, address: h.backup_address || '', lat: h.backup_lat, lng: h.backup_lng, backup: true }
-    : { name: h.name, address: h.address, lat: h.lat, lng: h.lng, backup: false };
+    ? { name: h.backup_name, address: h.backup_address || '', lat: h.backup_lat, lng: h.backup_lng, photo: h.backup_photo_url, credit: null, backup: true }
+    : { name: h.name, address: h.address, lat: h.lat, lng: h.lng, photo: h.photo_url, credit: h.photo_credit, backup: false };
 }
 
 // One line about the backup bar, or '' if the hole has none.
@@ -44,6 +44,9 @@ function openModal(n) {
   document.getElementById('m-tag').textContent = `Hole ${n}` + (h.par ? ` · Par ${h.par}` : '') + (h.badge ? ` · ${h.badge}` : '');
   const v = venue(h);
   document.getElementById('m-title').textContent = v.name;
+  const photo = document.getElementById('m-photo');
+  photo.hidden = !v.photo;
+  if (v.photo) { photo.src = v.photo; photo.alt = v.name; } else photo.removeAttribute('src');
   document.getElementById('m-addr').textContent = '📍 ' + v.address + (backupLine(h) ? '\n' + backupLine(h) : '');
   const everyHole = EVERY_HOLE_RULES.map((r) => `${r.icon} ${r.text}`).join('\n');
   document.getElementById('m-rule').textContent = (h.rule || 'House rules only.') + '\n\n' + everyHole;

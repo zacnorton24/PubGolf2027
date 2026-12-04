@@ -263,6 +263,11 @@ function renderCourse() {
     const v = venue(h);
     return `
       <div class="hole-card${final ? ' final-hole' : ''}" onclick="openModal(${h.number})">
+        ${v.photo ? `
+        <div class="hole-photo">
+          <img src="${esc(v.photo)}" alt="${esc(v.name)}" loading="lazy">
+          ${v.credit ? `<span class="hole-photo-credit">Photo: ${esc(v.credit)}</span>` : ''}
+        </div>` : ''}
         <div class="hole-header">
           <span class="hole-number">Hole ${h.number}${parText(h)}</span>
           ${h.badge ? `<span class="hole-badge ${final ? 'badge-final' : 'badge-std'}">${esc(h.badge)}</span>` : ''}
@@ -610,6 +615,10 @@ function renderHoleInfo() {
         ${'par' in h ? `
         <label class="field-label" for="hf-par">Par</label>
         <input class="field" id="hf-par" type="number" min="1" max="20" inputmode="numeric" value="${h.par}">` : ''}
+        ${'photo_url' in h ? `
+        <label class="field-label" for="hf-photo">Photo${h.photo_url ? ' (choose one to replace it)' : ''}</label>
+        <input class="field" id="hf-photo" type="file" accept="image/*">
+        ${h.photo_url ? '<label class="hf-check"><input type="checkbox" id="hf-photo-remove"> Remove the current photo</label>' : ''}` : ''}
         <label class="field-label" for="hf-badge">Badge</label>
         <input class="field" id="hf-badge" value="${esc(h.badge)}">
         <label class="field-label" for="hf-rule">Rule</label>
@@ -785,6 +794,19 @@ async function saveHole(e) {
     const par = Number($('hf-par').value);
     if (Number.isInteger(par) && par > 0) fields.par = par;
   }
+  if (prev && 'photo_url' in prev) {
+    const file = $('hf-photo').files[0];
+    const remove = $('hf-photo-remove')?.checked;
+    if (file) {
+      setSaveStatus('Uploading photo…');
+      const url = await uploadHolePhoto(number, file);
+      if (!url) { setSaveStatus('Couldn\'t upload the photo — check connection', true); return; }
+      Object.assign(fields, { photo_url: url, photo_credit: null });
+    } else if (remove) {
+      Object.assign(fields, { photo_url: null, photo_credit: null });
+    }
+    if ('photo_url' in fields) removeStoredPhoto(prev.photo_url);
+  }
   if (prev && 'use_backup' in prev) {
     fields.backup_name = $('hf-backup-name').value.trim() || null;
     fields.backup_address = $('hf-backup-address').value.trim() || null;
@@ -832,6 +854,24 @@ async function toggleBackup() {
   const { error } = await sb.from('holes').update({ use_backup }).eq('number', number);
   setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
   if (error) loadMeta();
+}
+
+// Shrinks a phone photo to at most 1200px wide, uploads it, and returns its public URL.
+async function uploadHolePhoto(holeNumber, file) {
+  try {
+    const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
+    const scale = Math.min(1, 1200 / bitmap.width);
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(bitmap.width * scale);
+    canvas.height = Math.round(bitmap.height * scale);
+    canvas.getContext('2d').drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+    const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.8));
+    const path = `holes/${holeNumber}-${Date.now()}.jpg`;
+    const { error } = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+    return error ? null : sb.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+  } catch {
+    return null;
+  }
 }
 
 // OpenStreetMap's free geocoder; fine for the odd referee edit.
