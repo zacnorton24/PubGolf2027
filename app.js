@@ -241,18 +241,21 @@ function renderAll() {
 function renderCourse() {
   $('holes-grid').innerHTML = state.holes.map((h) => {
     const final = h.number === 9;
+    const v = venue(h);
     return `
       <div class="hole-card${final ? ' final-hole' : ''}" onclick="openModal(${h.number})">
         <div class="hole-header">
           <span class="hole-number">Hole ${h.number}</span>
           ${h.badge ? `<span class="hole-badge ${final ? 'badge-final' : 'badge-std'}">${esc(h.badge)}</span>` : ''}
         </div>
-        <div class="hole-name">${esc(h.name)}</div>
-        <div class="hole-address">${esc(h.address)}</div>
+        <div class="hole-name">${esc(v.name)}</div>
+        <div class="hole-address">${esc(v.address)}</div>
+        ${backupLine(h) ? `<div class="hole-backup${v.backup ? ' on' : ''}">${esc(backupLine(h))}</div>` : ''}
         ${h.number === 1 ? `<div class="hole-time-row"><span class="hole-time">🏁 Tee Off ${esc(TEE_TIME)}</span></div>` : ''}
         <div class="info-label">Drink</div>
         <div class="hole-drink">🍺 ${esc(h.drink)}</div>
         ${h.rule ? `<div class="info-label">Rule</div><div class="hole-rule">${esc(h.rule)}</div>` : ''}
+        ${h.number === RACE_HOLE ? raceTableHtml() : ''}
       </div>`;
   }).join('');
 }
@@ -264,7 +267,19 @@ const mapLayers = { markers: new Map(), route: null, leg: null };
 let mapHole = null;      // hole the map is focused on
 let mapStripKey = '';    // skip rebuilding the cards when nothing about them changed
 
-const locatedHoles = () => state.holes.filter((h) => h.lat != null && h.lng != null);
+// Pin position per hole, following backups. Two holes at the same bar (e.g. 3 and 4 both
+// at 300 S Summit) get nudged apart so both pins stay tappable.
+function pinPoints() {
+  const used = [];
+  return state.holes.flatMap((h) => {
+    const v = venue(h);
+    if (v.lat == null || v.lng == null) return [];
+    const shared = used.filter((u) => u.lat === v.lat && u.lng === v.lng).length;
+    used.push({ lat: v.lat, lng: v.lng });
+    return [{ h, lat: v.lat, lng: v.lng + shared * 0.00012 }];
+  });
+}
+const pinOf = (n) => pinPoints().find((p) => p.h.number === n);
 
 // The map opens on the furthest hole anyone has a score on.
 function lastScoredHole() {
@@ -283,7 +298,7 @@ const pinIcon = (h, active) => L.divIcon({
 
 function renderMap() {
   renderMapStrip();
-  const pts = locatedHoles();
+  const pts = pinPoints();
   $('course-map').hidden = typeof L === 'undefined' || !pts.length;
   if ($('course-map').hidden) return;
 
@@ -293,20 +308,20 @@ function renderMap() {
       maxZoom: 19,
       attribution: '© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
     }).addTo(courseMap);
-    courseMap.fitBounds(L.latLngBounds(pts.map((h) => [h.lat, h.lng])), { padding: [30, 30] });
+    courseMap.fitBounds(L.latLngBounds(pts.map((p) => [p.lat, p.lng])), { padding: [30, 30] });
   }
 
-  const line = pts.map((h) => [h.lat, h.lng]);
+  const line = pts.map((p) => [p.lat, p.lng]);
   if (mapLayers.route) mapLayers.route.setLatLngs(line);
   else mapLayers.route = L.polyline(line, { color: '#1e4d2b', weight: 3, dashArray: '1 9', lineCap: 'round' }).addTo(courseMap);
 
   const seen = new Set();
-  pts.forEach((h) => {
+  pts.forEach(({ h, lat, lng }) => {
     seen.add(h.number);
     const icon = pinIcon(h, h.number === mapHole);
     const existing = mapLayers.markers.get(h.number);
-    if (existing) { existing.setLatLng([h.lat, h.lng]); existing.setIcon(icon); return; }
-    const marker = L.marker([h.lat, h.lng], { icon, title: `Hole ${h.number}: ${h.name}` })
+    if (existing) { existing.setLatLng([lat, lng]); existing.setIcon(icon); return; }
+    const marker = L.marker([lat, lng], { icon, title: `Hole ${h.number}: ${venue(h).name}` })
       .addTo(courseMap)
       .on('click', () => focusHole(h.number, true));
     mapLayers.markers.set(h.number, marker);
@@ -317,28 +332,32 @@ function renderMap() {
 
 // Highlights the walk from the previous hole to the focused one.
 function drawLeg(n) {
-  const from = holeByNumber(n - 1);
-  const to = holeByNumber(n);
-  const line = from && to && from.lat != null && to.lat != null ? [[from.lat, from.lng], [to.lat, to.lng]] : [];
+  const from = pinOf(n - 1);
+  const to = pinOf(n);
+  const line = from && to ? [[from.lat, from.lng], [to.lat, to.lng]] : [];
   if (mapLayers.leg) mapLayers.leg.setLatLngs(line);
   else if (courseMap) mapLayers.leg = L.polyline(line, { color: '#c07830', weight: 5, dashArray: '1 10', lineCap: 'round' }).addTo(courseMap);
 }
 
 function renderMapStrip() {
-  const key = JSON.stringify(state.holes.map((h) => [h.number, h.name, h.address, h.drink]));
+  const key = JSON.stringify(state.holes.map((h) => [h.number, venue(h), backupLine(h), h.drink]));
   if (key === mapStripKey) return;
   mapStripKey = key;
-  $('map-strip').innerHTML = state.holes.map((h) => `
+  $('map-strip').innerHTML = state.holes.map((h) => {
+    const v = venue(h);
+    return `
     <div class="map-card${h.number === 9 ? ' final' : ''}${h.number === mapHole ? ' active' : ''}" data-map-hole="${h.number}">
       <div class="map-card-top"><span class="map-card-num">${h.number}</span>Hole ${h.number} of 9</div>
-      <div class="map-card-name">${esc(h.name)}</div>
-      <div class="map-card-addr">${esc(h.address)}</div>
+      <div class="map-card-name">${esc(v.name)}</div>
+      <div class="map-card-addr">${esc(v.address)}</div>
+      ${backupLine(h) ? `<div class="hole-backup${v.backup ? ' on' : ''}">${esc(backupLine(h))}</div>` : ''}
       <div class="map-card-drink">🍺 ${esc(h.drink)}</div>
       <div class="map-card-actions">
-        <a class="map-card-link" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(h.address)}" target="_blank" rel="noopener">Directions</a>
+        <a class="map-card-link" href="https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(v.address)}" target="_blank" rel="noopener">Directions</a>
         <button class="map-card-link" data-details="${h.number}">Details</button>
       </div>
-    </div>`).join('');
+    </div>`;
+  }).join('');
   if (mapHole) scrollStripTo(mapHole, false);
 }
 
@@ -364,7 +383,8 @@ function focusHole(n, scrollCard) {
     m.setZIndexOffset(num === n ? 1000 : 0);
   });
   drawLeg(n);
-  if (h.lat != null) courseMap.flyTo([h.lat, h.lng], 17, { duration: 0.6 });
+  const pin = pinOf(n);
+  if (pin) courseMap.flyTo([pin.lat, pin.lng], 17, { duration: 0.6 });
 }
 
 // Called by showTab: a map built while its tab was hidden has no size until now.
@@ -404,7 +424,7 @@ $('map-next').addEventListener('click', () => focusHole(Math.min(state.holes.len
 
 function renderRulesHoles() {
   $('rules-holes').innerHTML = state.holes.map((h) => `
-    <div class="rule-item"><div class="rule-icon">${h.number}.</div><div class="rule-text"><strong>${esc(h.name)}</strong> — ${h.rule ? esc(h.rule) : 'House rules only'}</div></div>`
+    <div class="rule-item"><div class="rule-icon">${h.number}.</div><div class="rule-text"><strong>${esc(venue(h).name)}</strong> — ${h.rule ? esc(h.rule) : 'House rules only'}${backupLine(h) ? `<br><span class="rule-backup">${esc(backupLine(h))}</span>` : ''}${h.number === RACE_HOLE ? raceTableHtml() : ''}</div></div>`
   ).join('');
 }
 
@@ -439,10 +459,13 @@ function renderHoleTable() {
 }
 
 function renderTeams() {
-  $('teams-grid').innerHTML = state.teams.map((t) => {
-    const names = playersOf(t.id).map((p) => `<div class="player-line">${avatar(p)}<span${p.name.startsWith('Player ') ? ' class="tbd"' : ''}>${esc(p.name)}</span></div>`);
-    return `<div class="team-card"><div class="team-number">${teamDot(t)}${esc(t.name)}</div><div class="team-names">${names.join('')}</div></div>`;
-  }).join('');
+  const line = (p) => `<div class="player-line">${avatar(p)}<span${p.name.startsWith('Player ') ? ' class="tbd"' : ''}>${esc(p.name)}</span></div>`;
+  const free = playersOf(null);
+  $('teams-grid').innerHTML = state.teams.map((t) =>
+    `<div class="team-card"><div class="team-number">${teamDot(t)}${esc(t.name)}</div><div class="team-names">${playersOf(t.id).map(line).join('')}</div></div>`
+  ).join('') + (free.length
+    ? `<div class="team-card free-agents"><div class="team-number">No team</div><div class="team-names">${free.map(line).join('')}</div></div>`
+    : '');
   $('teams-hint').textContent = `${state.teams.length} teams · ${state.players.length} players · 9 holes · one champion`;
 }
 
@@ -514,6 +537,11 @@ function renderHoleInfo() {
         <input class="field" id="hf-badge" value="${esc(h.badge)}">
         <label class="field-label" for="hf-rule">Rule</label>
         <textarea class="field" id="hf-rule" rows="3">${esc(h.rule)}</textarea>
+        ${'use_backup' in h ? `
+        <label class="field-label" for="hf-backup-name">Backup bar (if we can't get in)</label>
+        <input class="field" id="hf-backup-name" value="${esc(h.backup_name)}" placeholder="Leave blank for no backup">
+        <label class="field-label" for="hf-backup-address">Backup address</label>
+        <input class="field" id="hf-backup-address" value="${esc(h.backup_address)}">` : ''}
         <label class="field-label" for="hf-note">Referee note</label>
         <textarea class="field" id="hf-note" rows="2" placeholder="Only the referee sees this">${esc(note)}</textarea>
         <div class="form-actions">
@@ -525,15 +553,24 @@ function renderHoleInfo() {
   }
 
   const everyHole = EVERY_HOLE_RULES.map((r) => `${r.icon} ${esc(r.text)}`).join(' · ');
+  const v = venue(h);
+  const backupBtn = h.backup_name
+    ? `<button class="hole-edit-btn backup-btn${v.backup ? ' on' : ''}" data-toggle-backup>${v.backup ? `↩ Back to ${esc(h.name)}` : `↪ Can't get in? Switch to ${esc(h.backup_name)}`}</button>`
+    : '';
   info.innerHTML = `
-    <strong>Hole ${h.number} · ${esc(h.name)}</strong><br>
-    ${esc(h.address)}<br>
+    <strong>Hole ${h.number} · ${esc(v.name)}</strong><br>
+    ${esc(v.address)}<br>
+    ${backupLine(h) ? `<span class="rule-backup">${esc(backupLine(h))}</span><br>` : ''}
     🍺 ${esc(h.drink)}
     ${h.rule ? `<br>${esc(h.rule)}` : ''}
     <br>Every hole: ${everyHole}
+    ${h.number === RACE_HOLE ? raceTableHtml() : ''}
     ${h.number === 9 ? drinkPickBanner() : ''}
     ${note ? `<div class="hole-note">🔒 Referee only: ${esc(note)}</div>` : ''}
-    <button class="hole-edit-btn" data-edit-hole>✏️ Edit hole</button>`;
+    <div class="hole-actions">
+      ${backupBtn}
+      <button class="hole-edit-btn" data-edit-hole>✏️ Edit hole</button>
+    </div>`;
 }
 
 function stepper(label, dataAttrs, value, extraClass) {
@@ -552,30 +589,39 @@ function renderManage(force = false) {
   const root = $('manage');
   // Don't rebuild under the referee's cursor; explicit actions pass force.
   if (!force && root.contains(document.activeElement)) return;
-  root.innerHTML = state.teams.map((t) => {
-    const players = playersOf(t.id).map((p) => `
-      <div class="mg-player">
-        ${avatar(p, ' avatar-sm')}
-        <input class="field mg-player-name" data-player-name="${p.id}" value="${esc(p.name)}" aria-label="Player name">
-        <select class="field mg-move" data-move="${p.id}" aria-label="Move ${esc(p.name)} to team">
-          ${state.teams.map((o) => `<option value="${o.id}"${o.id === t.id ? ' selected' : ''}>${esc(o.name)}</option>`).join('')}
-        </select>
-        <button class="mg-remove" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>
-      </div>`).join('');
-    return `
-      <div class="mg-team">
-        <div class="mg-team-head">
-          <input class="field mg-team-name" data-team-name="${t.id}" value="${esc(t.name)}" aria-label="Team name">
-          <input type="color" class="mg-color" data-team-color="${t.id}" value="${esc(t.color)}" aria-label="Team colour">
-        </div>
-        ${players}
-        <div class="mg-add">
-          <input class="field" data-add-input="${t.id}" placeholder="New player name" aria-label="New player name">
-          <button class="small-btn" data-add="${t.id}">Add</button>
-        </div>
-      </div>`;
-  }).join('');
+  const teams = state.teams.map((t) => `
+    <div class="mg-team-head">
+      <input class="field mg-team-name" data-team-name="${t.id}" value="${esc(t.name)}" aria-label="Team name">
+      <input type="color" class="mg-color" data-team-color="${t.id}" value="${esc(t.color)}" aria-label="Team colour">
+    </div>`).join('');
+  // Every player is their own person: one A–Z list, each with any team (or none).
+  const players = [...state.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `
+    <div class="mg-player">
+      ${avatar(p, ' avatar-sm')}
+      <input class="field mg-player-name" data-player-name="${p.id}" value="${esc(p.name)}" aria-label="Player name">
+      <select class="field mg-move" data-move="${p.id}" aria-label="Team for ${esc(p.name)}">${teamOptions(p.team_id)}</select>
+      <button class="mg-remove" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>
+    </div>`).join('');
+  root.innerHTML = `
+    <div class="mg-section-title">Teams</div>
+    <div class="mg-team">${teams}</div>
+    <div class="mg-section-title">Players · ${state.players.length}</div>
+    <div class="mg-team">
+      ${players}
+      <div class="mg-add mg-add-player">
+        <input class="field" id="mg-new-name" placeholder="New player name" aria-label="New player name">
+        <select class="field mg-move" id="mg-new-team" aria-label="Team for new player">${teamOptions(lastAddTeam)}</select>
+        <button class="small-btn" data-add>Add</button>
+      </div>
+    </div>`;
 }
+
+// "" means no team (a free agent).
+let lastAddTeam = null;
+const teamOptions = (selected) =>
+  `<option value=""${selected == null ? ' selected' : ''}>No team</option>`
+  + state.teams.map((t) => `<option value="${t.id}"${t.id === selected ? ' selected' : ''}>${esc(t.name)}</option>`).join('');
+const teamIdFrom = (value) => (value === '' ? null : Number(value));
 
 /* ── REFEREE ACTIONS ── */
 
@@ -655,14 +701,25 @@ async function saveHole(e) {
   };
   if (!fields.name) return;
   const note = $('hf-note').value.trim();
+  const prev = holeByNumber(number);
+  if (prev && 'use_backup' in prev) {
+    fields.backup_name = $('hf-backup-name').value.trim() || null;
+    fields.backup_address = $('hf-backup-address').value.trim() || null;
+    if (!fields.backup_name) fields.use_backup = false;
+  }
 
   // New address → move the map pin. Skipped if the lat/lng columns don't exist yet.
-  const prev = holeByNumber(number);
   let pinMissed = false;
   if (prev && 'lat' in prev && fields.address !== prev.address) {
     setSaveStatus('Finding on map…');
     const spot = await geocode(fields.address);
     if (spot) Object.assign(fields, spot);
+    else pinMissed = true;
+  }
+  if (prev && 'use_backup' in prev && fields.backup_address && fields.backup_address !== prev.backup_address) {
+    setSaveStatus('Finding backup on map…');
+    const spot = await geocode(fields.backup_address);
+    if (spot) Object.assign(fields, { backup_lat: spot.lat, backup_lng: spot.lng });
     else pinMissed = true;
   }
 
@@ -678,6 +735,19 @@ async function saveHole(e) {
   ]);
   const error = h.error || n.error;
   setSaveStatus(error ? SAVE_ERROR : pinMissed ? 'Saved ✓ (address not found on map, pin not moved)' : 'Saved ✓', !!error);
+  if (error) loadMeta();
+}
+
+async function toggleBackup() {
+  const number = state.hole;
+  const h = holeByNumber(number);
+  if (!h || !h.backup_name) return;
+  const use_backup = !h.use_backup;
+  state.holes = state.holes.map((x) => (x.number === number ? { ...x, use_backup } : x));
+  renderAll();
+  setSaveStatus('Saving…');
+  const { error } = await sb.from('holes').update({ use_backup }).eq('number', number);
+  setSaveStatus(error ? SAVE_ERROR : 'Saved ✓', !!error);
   if (error) loadMeta();
 }
 
@@ -736,9 +806,10 @@ function removePlayer(playerId) {
   manageWrite(sb.from('players').delete().eq('id', playerId));
 }
 
-async function addPlayer(teamId) {
-  const input = document.querySelector(`[data-add-input="${teamId}"]`);
-  const name = input.value.trim();
+async function addPlayer() {
+  const name = $('mg-new-name').value.trim();
+  const teamId = teamIdFrom($('mg-new-team').value);
+  lastAddTeam = teamId;
   if (!name) return;
   setManageStatus('Saving…');
   const { data, error } = await sb.from('players').insert({ team_id: teamId, name, sort: nextSort(teamId) }).select().single();
@@ -747,7 +818,7 @@ async function addPlayer(teamId) {
   state.players = [...state.players, data];
   renderAll();
   renderManage(true);
-  document.querySelector(`[data-add-input="${teamId}"]`)?.focus();
+  $('mg-new-name').focus();
 }
 
 $('hole-picker').addEventListener('click', (e) => {
@@ -759,7 +830,8 @@ $('hole-picker').addEventListener('click', (e) => {
 });
 
 $('hole-info').addEventListener('click', (e) => {
-  if (e.target.closest('[data-edit-hole]')) { state.editingHole = true; renderHoleInfo(); $('hf-name').focus(); }
+  if (e.target.closest('[data-toggle-backup]')) toggleBackup();
+  else if (e.target.closest('[data-edit-hole]')) { state.editingHole = true; renderHoleInfo(); $('hf-name').focus(); }
   else if (e.target.closest('[data-cancel-edit]')) { state.editingHole = false; renderHoleInfo(); }
 });
 $('hole-info').addEventListener('submit', saveHole);
@@ -780,19 +852,20 @@ $('manage').addEventListener('change', (e) => {
   if (el.dataset.teamName) return renameTeam(Number(el.dataset.teamName), el.value.trim());
   if (el.dataset.teamColor) return recolorTeam(Number(el.dataset.teamColor), el.value);
   if (el.dataset.playerName) return renamePlayer(Number(el.dataset.playerName), el.value.trim());
-  if (el.dataset.move) return movePlayer(Number(el.dataset.move), Number(el.value));
+  if (el.dataset.move) return movePlayer(Number(el.dataset.move), teamIdFrom(el.value));
+  if (el.id === 'mg-new-team') lastAddTeam = teamIdFrom(el.value);
 });
 
 $('manage').addEventListener('click', (e) => {
   const remove = e.target.closest('[data-remove]');
   if (remove) return removePlayer(Number(remove.dataset.remove));
   const add = e.target.closest('[data-add]');
-  if (add) return addPlayer(Number(add.dataset.add));
+  if (add) return addPlayer();
 });
 
 $('manage').addEventListener('keydown', (e) => {
   if (e.key !== 'Enter') return;
-  if (e.target.dataset.addInput) { e.preventDefault(); addPlayer(Number(e.target.dataset.addInput)); }
+  if (e.target.id === 'mg-new-name') { e.preventDefault(); addPlayer(); }
   else if (e.target.matches('input')) e.target.blur(); // commits name edits via change
 });
 
@@ -904,7 +977,7 @@ function drawTrackingChart(datasets) {
           callbacks: {
             title: (items) => {
               const h = holeByNumber(Number(items[0].label));
-              return `Hole ${items[0].label}${h ? ` · ${h.name}` : ''}`;
+              return `Hole ${items[0].label}${h ? ` · ${venue(h).name}` : ''}`;
             },
           },
         },
@@ -926,7 +999,7 @@ function renderTrackingDetail(player) {
     const hole = holeByNumber(h);
     if (s) running += pointsOf(s);
     return `<tr>
-      <td>${h}</td><td class="bar">${hole ? esc(hole.name) : ''}</td>
+      <td>${h}</td><td class="bar">${hole ? esc(venue(hole).name) : ''}</td>
       <td>${s ? s.strokes : '<span class="blank">·</span>'}</td>
       <td>${s ? s.penalties : '<span class="blank">·</span>'}</td>
       <td class="tot">${s ? pointsOf(s) : '<span class="blank">·</span>'}</td>
@@ -938,7 +1011,7 @@ function renderTrackingDetail(player) {
       ${avatar(player, ' avatar-lg')}
       <div>
         <div class="track-name">${esc(player.name)}</div>
-        <div class="track-team">${team ? `${teamDot(team)}${esc(team.name)}` : ''}</div>
+        <div class="track-team">${team ? `${teamDot(team)}${esc(team.name)}` : 'No team'}</div>
       </div>
       <div class="track-total"><span>Total</span>${playerTotal(player.id)}</div>
     </div>
@@ -949,16 +1022,19 @@ function renderTrackingDetail(player) {
 }
 
 function renderTrackingPlayers() {
-  $('tracking-players').innerHTML = state.teams.map((t) => `
+  const group = (title, players) => `
     <div class="track-group">
-      <div class="track-group-title">${teamDot(t)}${esc(t.name)}</div>
+      <div class="track-group-title">${title}</div>
       <div class="track-chips">
-        ${playersOf(t.id).map((p) => `
+        ${players.map((p) => `
           <button class="track-player${p.id === state.trackPlayer ? ' active' : ''}" data-track="${p.id}">
             ${avatar(p, ' avatar-sm')}<span class="track-player-name">${esc(p.name)}</span><span class="track-player-total">${playerTotal(p.id)}</span>
           </button>`).join('')}
       </div>
-    </div>`).join('');
+    </div>`;
+  const free = playersOf(null);
+  $('tracking-players').innerHTML = state.teams.map((t) => group(`${teamDot(t)}${esc(t.name)}`, playersOf(t.id))).join('')
+    + (free.length ? group('No team', free) : '');
 }
 
 $('tracking-players').addEventListener('click', (e) => {

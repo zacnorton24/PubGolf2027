@@ -513,3 +513,30 @@ body {
 .map-card-drink { font-size: 0.82rem; font-weight: 600; color: var(--green-mid); margin-top: 6px; }
 .map-card-actions { display: flex; gap: 8px; margin-top: 10px; }
 .map-card-link { flex: 1; text-align: center; padding: 8px; border-radius: 8px; border: 1.5px solid var(--border); background: var(--green-faint); color: var(--green-dark); font: 600 0.8rem 'Inter', sans-serif; text-decoration: none; cursor: pointer; }
+
+/* ── MANAGE: TEAMS + ALL PLAYERS ── */
+.mg-section-title { font-size: 0.65rem; font-weight: 700; letter-spacing: 2px; color: var(--text-light); text-transform: uppercase; margin: 6px 2px 8px; }
+.mg-team + .mg-section-title { margin-top: 18px; }
+.mg-add-player { grid-template-columns: 1fr 110px auto; }
+@media (max-width: 500px) { .mg-add-player { grid-template-columns: 1fr 88px auto; } }
+.team-card.free-agents::before { background: var(--text-light); }
+
+/* ── BACKUP BARS ── */
+.modal-address { white-space: pre-line; }
+.hole-backup { font-size: 0.72rem; font-weight: 600; color: var(--final-text); background: var(--final-bg); border-radius: 6px; padding: 4px 8px; margin: -4px 0 10px; display: inline-block; }
+.hole-backup.on { color: var(--white); background: #c07830; }
+.map-card .hole-backup { margin: 6px 0 0; }
+.rule-backup { font-size: 0.78rem; color: var(--final-text); }
+.hole-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.backup-btn { border-color: var(--final-border); color: var(--final-text); background: var(--final-bg); }
+.backup-btn.on { background: #c07830; border-color: #c07830; color: var(--white); }
+
+/* ── HOLE 4 RACE TABLE ── */
+.race-table-wrap { margin: 10px 0 4px; }
+.race-table-title { font-size: 0.6rem; font-weight: 700; letter-spacing: 1.5px; color: var(--text-light); text-transform: uppercase; margin-bottom: 6px; }
+.race-table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; background: var(--white); border: 1.5px solid var(--border); border-radius: 8px; overflow: hidden; }
+.race-table th, .race-table td { padding: 7px 6px; text-align: center; font-size: 0.82rem; border-bottom: 1px solid var(--border-soft); }
+.race-table tr:last-child th, .race-table tr:last-child td { border-bottom: none; }
+.race-table th { font-size: 0.62rem; font-weight: 700; letter-spacing: 1px; color: var(--text-light); text-transform: uppercase; background: var(--green-faint); }
+.race-table th[scope="row"] { text-align: left; color: var(--text-dark); white-space: nowrap; }
+.race-table td { font-weight: 700; color: var(--green-dark); }
