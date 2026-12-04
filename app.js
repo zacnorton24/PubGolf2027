@@ -938,12 +938,24 @@ const endLabels = {
       const last = ds.data.reduce((idx, v, j) => (v === null ? idx : j), -1);
       if (last < 0) return;
       const pt = meta.data[last];
-      labels.push({ text: ds.label, x: pt.x + 9, y: pt.y });
+      // "Clubhouse leaders · A & B" goes on two lines so it fits beside the point.
+      labels.push({ lines: ds.label.split(' · '), x: pt.x + 9, y: pt.y });
     });
+    const LINE = 12;
     // Close scores put line ends on top of each other; push labels apart.
     labels.sort((a, b) => a.y - b.y).forEach((l, i, all) => {
-      if (i > 0 && l.y < all[i - 1].y + 13) l.y = all[i - 1].y + 13;
-      ctx.fillText(l.text, l.x, l.y);
+      if (i > 0) {
+        const prev = all[i - 1];
+        const minY = prev.y + prev.lines.length * LINE + 1;
+        if (l.y < minY) l.y = minY;
+      }
+      // Near the right edge (hole 8-9), draw it to the left of the point instead.
+      const width = Math.max(...l.lines.map((t) => ctx.measureText(t).width));
+      const fits = l.x + width <= chart.width - 4;
+      ctx.textAlign = fits ? 'left' : 'right';
+      const x = fits ? l.x : Math.max(width + 2, l.x - 18);
+      const y = fits ? l.y : l.y - l.lines.length * LINE;
+      l.lines.forEach((t, j) => ctx.fillText(t, x, y + j * LINE));
     });
     ctx.restore();
   },
@@ -969,57 +981,37 @@ function lineDataset(label, data, color) {
 const fieldPlayers = () => scoredTeams().flatMap((t) => playersOf(t.id));
 
 const FIELD_GREY = 'rgba(255,255,255,0.16)';
-const FIELD_HOVER = 'rgba(255,255,255,0.85)';
 const LEADER_GOLD = '#ffc928';
 
-// Lowest total among players with a score (first one on a tie), or null before scoring.
-function clubhouseLeader() {
+// Everyone tied on the lowest total among players with a score; [] before scoring.
+function clubhouseLeaders() {
   const scored = fieldPlayers().filter((p) => playerHoleSeries(p.id).some((v) => v !== null));
-  if (!scored.length) return null;
-  return scored.reduce((best, p) => (playerTotal(p.id) < playerTotal(best.id) ? p : best)).id;
+  if (!scored.length) return [];
+  const best = Math.min(...scored.map((p) => playerTotal(p.id)));
+  return scored.filter((p) => playerTotal(p.id) === best);
+}
+
+// Names the leader, or both on a two-way tie; three or more tied gets no names.
+function leaderLabel(leaders) {
+  if (leaders.length === 1) return `Clubhouse leader · ${leaders[0].name}`;
+  if (leaders.length === 2) return `Clubhouse leaders · ${leaders[0].name} & ${leaders[1].name}`;
+  return 'Clubhouse leaders';
 }
 
 // One player's running total (neon) against every other player (faint grey) and the
-// clubhouse leader (gold). Grey lines have no label or dot, but still show stats on hover.
+// clubhouse leader (gold). Grey lines are background only: no label, dot or tooltip.
 function playerVsFieldDatasets(player) {
-  const leaderId = clubhouseLeader();
-  const isLeader = player.id === leaderId;
-  const others = fieldPlayers().filter((p) => p.id !== player.id && p.id !== leaderId).map((p) => ({
+  const leaders = clubhouseLeaders();
+  const leader = leaders[0];
+  const isLeader = leaders.some((p) => p.id === player.id);
+  const others = fieldPlayers().filter((p) => p.id !== player.id && (isLeader || p.id !== leader?.id)).map((p) => ({
     ...lineDataset(p.name, runningTotals(playerHoleSeries(p.id)), FIELD_GREY),
-    borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 4, pointHitRadius: 10, background: true, playerId: p.id,
+    borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, background: true,
   }));
   const sets = [...others];
-  if (leaderId && !isLeader) {
-    sets.push({ ...lineDataset('Clubhouse leader', runningTotals(playerHoleSeries(leaderId)), LEADER_GOLD), playerId: leaderId });
-  }
-  sets.push({
-    ...lineDataset(isLeader ? `${player.name} · Clubhouse leader` : player.name, runningTotals(playerHoleSeries(player.id)), isLeader ? LEADER_GOLD : SERIES_COLORS[0]),
-    playerId: player.id,
-  });
+  if (leader && !isLeader) sets.push(lineDataset(leaderLabel(leaders), runningTotals(playerHoleSeries(leader.id)), LEADER_GOLD));
+  sets.push(lineDataset(isLeader ? leaderLabel(leaders) : player.name, runningTotals(playerHoleSeries(player.id)), isLeader ? LEADER_GOLD : SERIES_COLORS[0]));
   return sets;
-}
-
-// Tooltip lines for a player's point: running total, that hole's score, rank.
-function playerTooltip(item) {
-  const id = item.dataset.playerId;
-  const s = scoreOf(id, Number(item.label));
-  const rank = playerRank(id);
-  return [
-    `Total: ${item.formattedValue}${playerToPar(id, Number(item.label)) ? ` (${playerToPar(id, Number(item.label))})` : ''}`,
-    s ? `This hole: ${pointsOf(s)} (${s.strokes} strokes + ${s.penalties} pen)` : 'This hole: –',
-    rank ? `Rank: ${ordinal(rank.rank)} of ${rank.of}` : '',
-  ].filter(Boolean);
-}
-
-// Brighten the grey line under the pointer so you can see whose it is.
-function highlightHovered(_event, active, chart) {
-  const idx = active.length ? active[0].datasetIndex : null;
-  if (idx === chart.$hovered) return;
-  chart.$hovered = idx;
-  chart.data.datasets.forEach((ds, i) => {
-    if (ds.background) ds.borderColor = i === idx ? FIELD_HOVER : FIELD_GREY;
-  });
-  chart.update('none');
 }
 
 // Rank among players with at least one score; lowest total is 1st, ties share a rank.
@@ -1085,7 +1077,7 @@ function renderTracking(replay = false) {
   const thru = lastScoredHole();
   const thruText = state.scores.size || state.teamScores.size ? ` Thru hole ${thru}.` : '';
   $('tracking-hint').textContent = (player
-    ? `${player.name}'s running total against every player in the field. Lower is better. Hover or tap any line for that player's stats.`
+    ? `${player.name}'s running total against every player in the field. Lower is better.`
     : 'Each team\'s running total after every hole. Tap a player to see their scores.') + thruText;
   $('tracking-note').textContent = player
     ? 'Grey lines are the other players; gold is the clubhouse leader (lowest total). Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
@@ -1097,7 +1089,7 @@ function renderTracking(replay = false) {
 
   const anyData = datasets.some((d) => d.data.some((v) => v !== null));
   $('tracking-empty').hidden = anyData;
-  drawTrackingChart(datasets, replay, !!player);
+  drawTrackingChart(datasets, replay);
   renderTrackingDetail(player);
   renderTrackingPlayers();
 }
@@ -1107,8 +1099,7 @@ function onTrackingShown() {
   requestAnimationFrame(() => renderTracking(true));
 }
 
-// playerView: one line at a time on hover (14 players is too many for one tooltip).
-function drawTrackingChart(datasets, replay, playerView) {
+function drawTrackingChart(datasets, replay) {
   if (typeof Chart === 'undefined') return; // chart library failed to load; tables still work
   if (trackingChart && !replay) {
     trackingChart.data.datasets = datasets;
@@ -1128,8 +1119,7 @@ function drawTrackingChart(datasets, replay, playerView) {
       maintainAspectRatio: false,
       animation: reducedMotion ? { onComplete: placePulses } : drawInAnimation(),
       layout: { padding: { right: 64, top: 8 } },
-      interaction: playerView ? { mode: 'nearest', axis: 'xy', intersect: false } : { mode: 'index', intersect: false },
-      onHover: playerView ? highlightHovered : undefined,
+      interaction: { mode: 'index', intersect: false },
       plugins: {
         legend: {
           position: 'top', align: 'start',
@@ -1139,19 +1129,12 @@ function drawTrackingChart(datasets, replay, playerView) {
           },
         },
         tooltip: {
-          // In the player view, players tied at a point would stack up; show only the nearest one.
-          filter: playerView ? (_item, i) => i === 0 : undefined,
-          displayColors: !playerView,
+          filter: (item) => !item.dataset.background,
           callbacks: {
             title: (items) => {
               const h = holeByNumber(Number(items[0].label));
-              const hole = `Hole ${items[0].label}${h ? ` · ${venue(h).name}` : ''}`;
-              const p = state.players.find((x) => x.id === items[0].dataset.playerId);
-              if (!p) return hole;
-              const team = state.teams.find((t) => t.id === p.team_id);
-              return [`${p.name}${team ? ` · ${team.name}` : ''}`, hole];
+              return `Hole ${items[0].label}${h ? ` · ${venue(h).name}` : ''}`;
             },
-            label: (item) => (item.dataset.playerId ? playerTooltip(item) : `${item.dataset.label}: ${item.formattedValue}`),
           },
         },
       },
