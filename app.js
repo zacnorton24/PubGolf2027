@@ -247,6 +247,7 @@ function renderAll() {
   renderMap();
   renderRulesHoles();
   renderLeaderboard();
+  renderIndividualBoard();
   renderHoleTable();
   renderTeams();
   renderTracking();
@@ -463,6 +464,60 @@ function renderLeaderboard() {
       </div>`;
   }).join('');
 }
+
+/* ── INDIVIDUAL LEADERBOARD ── */
+
+const INDIVIDUAL_TOP = 5;
+let showAllIndividuals = false;
+
+// Players on scored teams with at least one score, lowest total first; ties share a rank.
+function individualStandings() {
+  const rows = fieldPlayers()
+    .map((p) => ({ p, total: playerTotal(p.id), played: playerHoleSeries(p.id).filter((v) => v !== null).length }))
+    .filter((r) => r.played > 0)
+    .sort((a, b) => a.total - b.total || b.played - a.played || a.p.name.localeCompare(b.p.name));
+  let rank = 0;
+  rows.forEach((r, i) => {
+    if (i === 0 || r.total !== rows[i - 1].total) rank = i + 1;
+    r.rank = rank;
+  });
+  return rows;
+}
+
+// Individual standings only mean something once hole 1 is finished.
+const pastFirstHole = () => holeIsDone(1) || [...state.scores.values()].some((s) => s.hole >= 2);
+
+function renderIndividualBoard() {
+  if (!pastFirstHole()) {
+    $('indiv-board').innerHTML = '<div class="empty">Individual standings start after hole 1.</div>';
+    return;
+  }
+  const rows = individualStandings();
+  const shown = showAllIndividuals ? rows : rows.slice(0, INDIVIDUAL_TOP);
+  const more = rows.length > INDIVIDUAL_TOP;
+  const team = (p) => state.teams.find((t) => t.id === p.team_id);
+  $('indiv-board').innerHTML = `
+    <div class="ib-card${more ? ' expandable' : ''}"${more ? ' data-indiv-toggle role="button" tabindex="0"' : ''} aria-expanded="${showAllIndividuals}">
+      ${shown.map((r) => `
+        <div class="ib-row${r.rank === 1 ? ' leader' : ''}">
+          <span class="ib-rank">${rows.filter((o) => o.rank === r.rank).length > 1 ? `T${r.rank}` : r.rank}</span>
+          ${avatar(r.p, ' avatar-sm')}
+          <span class="ib-name">${esc(r.p.name)}<small>${team(r.p) ? `${teamDot(team(r.p))}${esc(team(r.p).name)} · ` : ''}Thru ${r.played}</small></span>
+          <span class="ib-par">${playerToPar(r.p.id)}</span>
+          <span class="ib-total">${r.total}</span>
+        </div>`).join('')}
+      ${more ? `<div class="ib-toggle">${showAllIndividuals ? 'Show top 5 ▲' : `Show full leaderboard (${rows.length}) ▼`}</div>` : ''}
+    </div>`;
+}
+
+function toggleIndividuals() {
+  showAllIndividuals = !showAllIndividuals;
+  renderIndividualBoard();
+}
+$('indiv-board').addEventListener('click', (e) => { if (e.target.closest('[data-indiv-toggle]')) toggleIndividuals(); });
+$('indiv-board').addEventListener('keydown', (e) => {
+  if ((e.key === 'Enter' || e.key === ' ') && e.target.closest('[data-indiv-toggle]')) { e.preventDefault(); toggleIndividuals(); }
+});
 
 function renderHoleTable() {
   const head = `<tr><th>Team</th>${HOLE_NUMBERS.map((h) => `<th>${h}</th>`).join('')}<th>Tot</th></tr>`;
