@@ -1,5 +1,5 @@
 // Course constants + the hole detail modal and tab switching. Hole data lives in Supabase (state.holes).
-const TEE_TIME = '4:30 PM';
+const TEE_TIME = '4:45 PM';
 const JUDGE = 'Tolson';
 const EVERY_HOLE_RULES = [{ icon: '☝️', text: 'No pointing fingers' }, { icon: '📵', text: 'No phones in the bars' }];
 const RACE_HOLE = 4;
