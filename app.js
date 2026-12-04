@@ -160,8 +160,23 @@ function subscribe() {
 const playersOf = (teamId) => state.players.filter((p) => p.team_id === teamId);
 // The Reserve team holds players but isn't scored.
 const scoredTeams = () => state.teams.filter((t) => !t.reserve);
-const scoreOf = (playerId, hole) => state.scores.get(scoreKey(playerId, hole));
-const teamScoreOf = (teamId, hole) => state.teamScores.get(scoreKey(teamId, hole));
+// No score may be more than one hole ahead: scores count up to one hole past the last
+// hole that has scores on every hole before it. Anything further out (a mis-tap on hole 9
+// while the group is on hole 2) is ignored everywhere and can't be entered.
+let openHoleMemo = { scores: null, teamScores: null, size: -1, value: 1 };
+function lastOpenHole() {
+  const size = state.scores.size * 1000 + state.teamScores.size;
+  const m = openHoleMemo;
+  if (m.scores === state.scores && m.teamScores === state.teamScores && m.size === size) return m.value;
+  const holesWithScores = new Set([...state.scores.values(), ...state.teamScores.values()].map((s) => s.hole));
+  let reached = 0;
+  while (reached < 9 && holesWithScores.has(reached + 1)) reached++;
+  openHoleMemo = { scores: state.scores, teamScores: state.teamScores, size, value: Math.min(9, reached + 1) };
+  return openHoleMemo.value;
+}
+const holeOpen = (hole) => hole <= lastOpenHole();
+const scoreOf = (playerId, hole) => (holeOpen(hole) ? state.scores.get(scoreKey(playerId, hole)) : undefined);
+const teamScoreOf = (teamId, hole) => (holeOpen(hole) ? state.teamScores.get(scoreKey(teamId, hole)) : undefined);
 const pointsOf = (s) => (s ? s.strokes + s.penalties : 0);
 const holeByNumber = (n) => state.holes.find((h) => h.number === n);
 const parText = (h) => (h && h.par ? ` · Par ${h.par}` : '');
@@ -308,8 +323,8 @@ const pinOf = (n) => pinPoints().find((p) => p.h.number === n);
 // The map opens on the furthest hole anyone has a score on.
 function lastScoredHole() {
   let last = 0;
-  state.scores.forEach((s) => { last = Math.max(last, s.hole); });
-  state.teamScores.forEach((s) => { last = Math.max(last, s.hole); });
+  state.scores.forEach((s) => { if (holeOpen(s.hole)) last = Math.max(last, s.hole); });
+  state.teamScores.forEach((s) => { if (holeOpen(s.hole)) last = Math.max(last, s.hole); });
   return last || 1;
 }
 
@@ -490,7 +505,7 @@ function individualStandings() {
 }
 
 // Individual standings only mean something once hole 1 is finished.
-const pastFirstHole = () => holeIsDone(1) || [...state.scores.values()].some((s) => s.hole >= 2);
+const pastFirstHole = () => holeIsDone(1) || [...state.scores.values()].some((s) => s.hole >= 2 && holeOpen(s.hole));
 
 function renderIndividualBoard() {
   if (!pastFirstHole()) {
@@ -554,8 +569,12 @@ function holeIsDone(hole) {
 }
 
 function renderScorecard() {
+  // If the open hole moved back (e.g. scores were cleared), don't leave the referee on a locked hole.
+  if (!holeOpen(state.hole)) state.hole = lastOpenHole();
   $('hole-picker').innerHTML = HOLE_NUMBERS.map((h) =>
-    `<button class="hole-chip${h === state.hole ? ' active' : ''}${holeIsDone(h) ? ' done' : ''}" data-hole="${h}">${h}</button>`
+    holeOpen(h)
+      ? `<button class="hole-chip${h === state.hole ? ' active' : ''}${holeIsDone(h) ? ' done' : ''}" data-hole="${h}">${h}</button>`
+      : `<button class="hole-chip locked" disabled title="Score hole ${lastOpenHole()} first" aria-label="Hole ${h}, locked until hole ${lastOpenHole()} is scored">${h}</button>`
   ).join('');
 
   renderHoleInfo();
@@ -727,6 +746,7 @@ function setManageStatus(text, isError) {
 
 function changeScore(playerId, field, delta) {
   const hole = state.hole;
+  if (!holeOpen(hole)) return;
   const k = scoreKey(playerId, hole);
   const cur = state.scores.get(k) || { player_id: playerId, hole, strokes: 0, penalties: 0 };
   state.scores.set(k, { ...cur, [field]: Math.max(0, cur[field] + delta) });
@@ -749,6 +769,7 @@ function changeScore(playerId, field, delta) {
 // field: 'strokes' (relay placings, bets) or 'penalties' (team penalty strokes).
 function changeTeamScore(teamId, field, delta) {
   const hole = state.hole;
+  if (!holeOpen(hole)) return;
   const k = scoreKey(teamId, hole);
   const cur = state.teamScores.get(k) || { team_id: teamId, hole, strokes: 0, penalties: 0 };
   state.teamScores.set(k, { ...cur, [field]: Math.max(0, (cur[field] || 0) + delta) });

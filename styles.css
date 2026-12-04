@@ -599,3 +599,4 @@ body {
 .hf-check { display: flex; align-items: center; gap: 8px; font-size: 0.82rem; color: var(--text-mid); }
 .champions-season { display: block; margin-top: 2px; font-family: 'Inter', sans-serif; font-size: 0.68rem; font-weight: 700; letter-spacing: 2px; text-transform: uppercase; color: var(--gold); }
 .champions-season { display: inline; margin-top: 0; font-family: 'Playfair Display', serif; font-size: 1.15rem; font-weight: 700; letter-spacing: 0; text-transform: none; color: var(--gold); }
+.hole-chip.locked { opacity: 0.35; cursor: not-allowed; background: var(--off-white); }
