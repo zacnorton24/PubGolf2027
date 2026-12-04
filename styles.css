@@ -584,3 +584,8 @@ body {
 .ib-toggle { text-align: center; padding: 10px; font-size: 0.78rem; font-weight: 700; color: var(--green-mid); background: var(--green-faint); }
 .ib-card:not(.expandable) .ib-row:last-child { border-bottom: none; }
 .ib-rank { width: auto; min-width: 26px; padding: 0 5px; border-radius: 13px; font-size: 0.72rem; }
+
+/* ── LAST YEAR'S CHAMPIONS ── */
+.champions { margin: 0; background: var(--white); border: 1.5px solid var(--gold); border-radius: 12px; overflow: hidden; box-shadow: 0 4px 16px rgba(184,134,11,0.12); }
+.champions img { display: block; width: 100%; height: auto; }
+.champions figcaption { padding: 12px 14px; text-align: center; font-family: 'Playfair Display', serif; font-size: 1.15rem; color: var(--text-dark); }
