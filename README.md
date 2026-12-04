@@ -35,6 +35,11 @@ There are two accounts in Supabase → Authentication → Users:
 
 Change a password from the Supabase dashboard. Passwords are never stored in this repo.
 
+## Photo credits
+
+- Hole photos for Christy's, Hardware, Pitt Street Brewing and Nash come from each business's own website and are credited on the card.
+- `assets/holes/golf-hole.jpg`, the stand-in for holes without their own photo, is ["Sunny day on the green…"](https://commons.wikimedia.org/wiki/File:DZ6_2525_Sunny_day_on_the_green_a_yellow_flag_flutters_as_golfers_line_up_their_next_putt.jpg) by PattayaPatrol, licensed [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). It's resized here and keeps that licence. The credit on the card must stay.
+
 ## Run locally
 
 Serve the folder with any static server, e.g. `npx http-server .`, and open the printed URL.

@@ -4,11 +4,16 @@ const JUDGE = 'Tolson';
 const EVERY_HOLE_RULES = [{ icon: '☝️', text: 'No pointing fingers' }, { icon: '📵', text: 'No phones in the bars' }];
 const RACE_HOLE = 4;
 
+// Stand-in for holes without their own photo. CC BY-SA 4.0, so it must stay credited:
+// https://commons.wikimedia.org/wiki/File:DZ6_2525_Sunny_day_on_the_green_a_yellow_flag_flutters_as_golfers_line_up_their_next_putt.jpg
+const DEFAULT_HOLE_PHOTO = { photo: 'assets/holes/golf-hole.jpg', credit: 'PattayaPatrol / Wikimedia Commons, CC BY-SA 4.0' };
+
 // Where a hole is being played: its backup bar once the referee switches to it.
 function venue(h) {
-  return h.use_backup && h.backup_name
+  const v = h.use_backup && h.backup_name
     ? { name: h.backup_name, address: h.backup_address || '', lat: h.backup_lat, lng: h.backup_lng, photo: h.backup_photo_url, credit: null, backup: true }
     : { name: h.name, address: h.address, lat: h.lat, lng: h.lng, photo: h.photo_url, credit: h.photo_credit, backup: false };
+  return v.photo ? v : { ...v, ...DEFAULT_HOLE_PHOTO };
 }
 
 // One line about the backup bar, or '' if the hole has none.
