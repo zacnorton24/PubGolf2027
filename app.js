@@ -580,7 +580,7 @@ function renderScorecard() {
           <span class="sc-team-total">This hole <strong>${holeTotal ?? '–'}</strong> · Total <strong>${teamSummary(t).total}</strong></span>
         </div>
         <div class="sc-player sc-teamstrokes">
-          <span class="sc-name">Team strokes</span>
+          <span class="sc-name">Team</span>
           ${stepper('Team', `data-team="${t.id}" data-field="team" data-team-field="strokes"`, team ? team.strokes : 0, '')}
           ${stepper('Penalty', `data-team="${t.id}" data-field="team" data-team-field="penalties"`, team ? team.penalties || 0 : 0, ' pen')}
         </div>
