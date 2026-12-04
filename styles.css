@@ -567,3 +567,4 @@ body {
 @media (prefers-reduced-motion: reduce) { .pulse, .pulse::after { animation: none; } }
 .neon-back { display: inline-flex; align-items: center; gap: 6px; margin: 2px 0 10px 4px; padding: 9px 16px; border-radius: 20px; border: 1.5px solid #00e5ff; background: #0b1714; color: #00e5ff; font: 700 0.85rem 'Inter', sans-serif; cursor: pointer; box-shadow: 0 0 12px rgba(0, 229, 255, 0.35); }
 .neon-back:active { background: #00e5ff; color: #050806; }
+.track-total em { display: block; font-style: normal; font-size: 0.68rem; font-weight: 700; color: var(--green-soft); letter-spacing: 0.5px; margin-top: 2px; }

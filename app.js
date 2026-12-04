@@ -913,7 +913,7 @@ const endLabels = {
     const labels = [];
     chart.data.datasets.forEach((ds, i) => {
       const meta = chart.getDatasetMeta(i);
-      if (meta.hidden) return;
+      if (meta.hidden || ds.background) return;
       const last = ds.data.reduce((idx, v, j) => (v === null ? idx : j), -1);
       if (last < 0) return;
       const pt = meta.data[last];
@@ -926,17 +926,6 @@ const endLabels = {
     });
     ctx.restore();
   },
-};
-
-// Neon glow: blur each line in its own colour.
-const neonGlow = {
-  id: 'neonGlow',
-  beforeDatasetDraw(chart, { meta }) {
-    chart.ctx.save();
-    chart.ctx.shadowColor = meta.dataset.options.borderColor;
-    chart.ctx.shadowBlur = 12;
-  },
-  afterDatasetDraw(chart) { chart.ctx.restore(); },
 };
 
 // Keep the blinking end dots on their points when the chart changes size.
@@ -955,6 +944,41 @@ function lineDataset(label, data, color) {
   };
 }
 
+// Everyone playing for a scored team.
+const fieldPlayers = () => scoredTeams().flatMap((t) => playersOf(t.id));
+
+// One player's running total (neon) against every other player (faint grey) and the
+// field average (dashed). Grey lines are background only: no glow, label, dot or tooltip.
+function playerVsFieldDatasets(player) {
+  const runs = new Map(fieldPlayers().map((p) => [p.id, runningTotals(playerHoleSeries(p.id))]));
+  const others = [...runs].filter(([id]) => id !== player.id).map(([id, data]) => ({
+    ...lineDataset(state.players.find((p) => p.id === id).name, data, 'rgba(255,255,255,0.16)'),
+    borderWidth: 1.5, pointRadius: 0, pointHoverRadius: 0, background: true,
+  }));
+  const average = HOLE_NUMBERS.map((_, i) => {
+    const vals = [...runs.values()].map((d) => d[i]).filter((v) => v !== null);
+    return vals.length ? Math.round((vals.reduce((a, b) => a + b, 0) / vals.length) * 10) / 10 : null;
+  });
+  return [
+    ...others,
+    { ...lineDataset('Field avg', average, '#ffffff'), borderDash: [5, 5], borderWidth: 1.5, pointRadius: 0, noPulse: true },
+    lineDataset(player.name, runningTotals(playerHoleSeries(player.id)), SERIES_COLORS[0]),
+  ];
+}
+
+// Rank among players with at least one score; lowest total is 1st, ties share a rank.
+function playerRank(playerId) {
+  const scored = fieldPlayers()
+    .filter((p) => playerHoleSeries(p.id).some((v) => v !== null))
+    .map((p) => ({ id: p.id, total: playerTotal(p.id) }))
+    .sort((a, b) => a.total - b.total);
+  const me = scored.find((r) => r.id === playerId);
+  if (!me) return null;
+  return { rank: scored.findIndex((r) => r.total === me.total) + 1, of: scored.length };
+}
+
+const ordinal = (n) => n + (n % 100 >= 11 && n % 100 <= 13 ? 'th' : ['th', 'st', 'nd', 'rd'][n % 10] || 'th');
+
 const lastIndex = (data) => data.reduce((idx, v, j) => (v === null ? idx : j), -1);
 
 // A blinking dot at the end of each line, on the last hole with a score.
@@ -964,7 +988,7 @@ function placePulses() {
   layer.innerHTML = trackingChart.data.datasets.map((ds, i) => {
     const meta = trackingChart.getDatasetMeta(i);
     const last = lastIndex(ds.data);
-    if (meta.hidden || last < 0 || !meta.data[last]) return '';
+    if (meta.hidden || ds.background || ds.noPulse || last < 0 || !meta.data[last]) return '';
     const { x, y } = meta.data[last].getProps(['x', 'y'], true);
     return `<span class="pulse" style="left:${x}px;top:${y}px;--c:${ds.borderColor}"></span>`;
   }).join('');
@@ -975,9 +999,11 @@ function clearPulses() { $('pulse-layer').innerHTML = ''; }
 // Chart.js "progressive line": each point appears after the one before it.
 function drawInAnimation() {
   const step = DRAW_IN_MS / HOLE_NUMBERS.length;
-  const previousY = (ctx) => (ctx.index === 0
-    ? ctx.chart.scales.y.getPixelForValue(0)
-    : ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.index - 1].getProps(['y'], true).y);
+  // Chart.js also asks this for whole lines (type 'dataset'), which have no previous point.
+  const previousY = (ctx) => {
+    const prev = ctx.type === 'data' && ctx.index > 0 && ctx.chart.getDatasetMeta(ctx.datasetIndex).data[ctx.index - 1];
+    return prev ? prev.getProps(['y'], true).y : ctx.chart.scales.y.getPixelForValue(0);
+  };
   const delay = (key) => (ctx) => {
     if (ctx.type !== 'data' || ctx[key]) return 0;
     ctx[key] = true;
@@ -1003,17 +1029,14 @@ function renderTracking(replay = false) {
   const thru = lastScoredHole();
   const thruText = state.scores.size || state.teamScores.size ? ` Thru hole ${thru}.` : '';
   $('tracking-hint').textContent = (player
-    ? 'Strokes + penalties on each hole, and the running total.'
+    ? `${player.name}'s running total against every player in the field. Lower is better.`
     : 'Each team\'s running total after every hole. Tap a player to see their scores.') + thruText;
   $('tracking-note').textContent = player
-    ? 'Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
+    ? 'Grey lines are the other players; the dashed line is the field average. Score = strokes + penalties. Team strokes (relay, bets) count toward the team, not the player.'
     : 'Lines count strokes, penalties and team strokes. Lifeline −5 and DQ +50 show on the leaderboard total. For the numbers, see Leaderboard → Hole by Hole.';
 
   const datasets = player
-    ? [
-        lineDataset('Total', runningTotals(playerHoleSeries(player.id)), SERIES_COLORS[0]),
-        lineDataset('Hole', playerHoleSeries(player.id), SERIES_COLORS[1]),
-      ]
+    ? playerVsFieldDatasets(player)
     : scoredTeams().map((t, i) => lineDataset(t.name, runningTotals(teamHoleSeries(t.id)), SERIES_COLORS[i % SERIES_COLORS.length]));
 
   const anyData = datasets.some((d) => d.data.some((v) => v !== null));
@@ -1043,15 +1066,22 @@ function drawTrackingChart(datasets, replay) {
   trackingChart = new Chart($('tracking-chart'), {
     type: 'line',
     data: { labels: HOLE_NUMBERS.map(String), datasets },
-    plugins: [neonGlow, endLabels, pulseTracker],
+    plugins: [endLabels, pulseTracker],
     options: {
       maintainAspectRatio: false,
       animation: reducedMotion ? { onComplete: placePulses } : drawInAnimation(),
       layout: { padding: { right: 64, top: 8 } },
       interaction: { mode: 'index', intersect: false },
       plugins: {
-        legend: { position: 'top', align: 'start', labels: { usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, color: '#d7e3da' } },
+        legend: {
+          position: 'top', align: 'start',
+          labels: {
+            usePointStyle: true, pointStyle: 'circle', boxWidth: 8, boxHeight: 8, color: '#d7e3da',
+            filter: (item, data) => !data.datasets[item.datasetIndex].background,
+          },
+        },
         tooltip: {
+          filter: (item) => !item.dataset.background,
           callbacks: {
             title: (items) => {
               const h = holeByNumber(Number(items[0].label));
@@ -1071,6 +1101,7 @@ function drawTrackingChart(datasets, replay) {
 function renderTrackingDetail(player) {
   if (!player) { $('tracking-detail').innerHTML = ''; return; }
   const team = state.teams.find((t) => t.id === player.team_id);
+  const rank = playerRank(player.id);
   let running = 0;
   const rows = HOLE_NUMBERS.map((h) => {
     const s = scoreOf(player.id, h);
@@ -1091,7 +1122,7 @@ function renderTrackingDetail(player) {
         <div class="track-name">${esc(player.name)}</div>
         <div class="track-team">${team ? `${teamDot(team)}${esc(team.name)}` : 'No team'}</div>
       </div>
-      <div class="track-total"><span>Total</span>${playerTotal(player.id)}</div>
+      <div class="track-total"><span>Total</span>${playerTotal(player.id)}${rank ? `<em>${ordinal(rank.rank)} of ${rank.of}</em>` : ''}</div>
     </div>
     <div class="table-scroll"><table class="hole-table track-table">
       <tr><th>#</th><th>Bar</th><th>Strokes</th><th>Pen.</th><th>Score</th><th>Total</th></tr>
