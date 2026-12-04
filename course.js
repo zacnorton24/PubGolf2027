@@ -19,8 +19,9 @@ function backupLine(h) {
 
 // Hole 4 order race: runner #n who finishes in place p takes 2(n−1)+p strokes.
 function raceTableHtml() {
-  const teams = Math.max(2, state.teams.length);
-  const runners = Math.max(1, ...state.teams.map((t) => state.players.filter((p) => p.team_id === t.id).length));
+  const racing = state.teams.filter((t) => !t.reserve);
+  const teams = Math.max(2, racing.length);
+  const runners = Math.max(1, ...racing.map((t) => state.players.filter((p) => p.team_id === t.id).length));
   const place = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
   const cols = Array.from({ length: teams }, (_, i) => i + 1);
   const rows = Array.from({ length: runners }, (_, i) => i + 1).map((o) =>

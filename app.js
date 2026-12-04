@@ -158,6 +158,8 @@ function subscribe() {
 /* ── SCORING ── */
 
 const playersOf = (teamId) => state.players.filter((p) => p.team_id === teamId);
+// The Reserve team holds players but isn't scored.
+const scoredTeams = () => state.teams.filter((t) => !t.reserve);
 const scoreOf = (playerId, hole) => state.scores.get(scoreKey(playerId, hole));
 const teamScoreOf = (teamId, hole) => state.teamScores.get(scoreKey(teamId, hole));
 const pointsOf = (s) => (s ? s.strokes + s.penalties : 0);
@@ -183,7 +185,7 @@ function teamSummary(team) {
 }
 
 function standings() {
-  const rows = state.teams.map(teamSummary).sort((a, b) => a.total - b.total || b.played - a.played);
+  const rows = scoredTeams().map(teamSummary).sort((a, b) => a.total - b.total || b.played - a.played);
   let rank = 0;
   rows.forEach((r, i) => {
     if (i === 0 || r.total !== rows[i - 1].total) rank = i + 1;
@@ -215,7 +217,9 @@ const drinkPickBanner = () => {
   return `<div class="drink-pick">🍹 Hole 9 drink pick right now: ${who}</div>`;
 };
 
-const teamDot = (team) => `<span class="team-dot" style="background:${esc(team.color)}"></span>`;
+const teamDot = (team) => (team.color
+  ? `<span class="team-dot" style="background:${esc(team.color)}"></span>`
+  : '<span class="team-dot no-color"></span>');
 // Profile photo, or a blank profile picture for players without one.
 const avatar = (p, extraClass = '') => p.photo_url
   ? `<img class="avatar${extraClass}" src="${esc(p.photo_url)}" alt="">`
@@ -466,11 +470,12 @@ function renderTeams() {
   ).join('') + (free.length
     ? `<div class="team-card free-agents"><div class="team-number">No team</div><div class="team-names">${free.map(line).join('')}</div></div>`
     : '');
-  $('teams-hint').textContent = `${state.teams.length} teams · ${state.players.length} players · 9 holes · one champion`;
+  const playing = scoredTeams().reduce((n, t) => n + playersOf(t.id).length, 0);
+  $('teams-hint').textContent = `${scoredTeams().length} teams · ${playing} players · 9 holes · one champion`;
 }
 
 function holeIsDone(hole) {
-  const active = state.teams.flatMap((t) => playersOf(t.id));
+  const active = scoredTeams().flatMap((t) => playersOf(t.id));
   return active.length > 0 && active.every((p) => scoreOf(p.id, hole));
 }
 
@@ -482,7 +487,7 @@ function renderScorecard() {
   renderHoleInfo();
 
   const showFlags = state.hole >= FLAGS_FROM_HOLE;
-  $('scorecard').innerHTML = state.teams.map((t) => {
+  $('scorecard').innerHTML = scoredTeams().map((t) => {
     const holeTotal = teamHoleTotal(t.id, state.hole);
     const team = teamScoreOf(t.id, state.hole);
     const players = playersOf(t.id).map((p) => {
@@ -592,7 +597,9 @@ function renderManage(force = false) {
   const teams = state.teams.map((t) => `
     <div class="mg-team-head">
       <input class="field mg-team-name" data-team-name="${t.id}" value="${esc(t.name)}" aria-label="Team name">
-      <input type="color" class="mg-color" data-team-color="${t.id}" value="${esc(t.color)}" aria-label="Team colour">
+      ${t.reserve
+        ? '<span class="mg-reserve-tag">Not scored</span>'
+        : `<input type="color" class="mg-color" data-team-color="${t.id}" value="${esc(t.color)}" aria-label="Team colour">`}
     </div>`).join('');
   // Every player is their own person: one A–Z list, each with any team (or none).
   const players = [...state.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `
@@ -944,7 +951,7 @@ function renderTracking() {
         lineDataset('Total', runningTotals(playerHoleSeries(player.id)), SERIES_COLORS[0]),
         lineDataset('Hole', playerHoleSeries(player.id), SERIES_COLORS[1]),
       ]
-    : state.teams.map((t, i) => lineDataset(t.name, runningTotals(teamHoleSeries(t.id)), SERIES_COLORS[i % SERIES_COLORS.length]));
+    : scoredTeams().map((t, i) => lineDataset(t.name, runningTotals(teamHoleSeries(t.id)), SERIES_COLORS[i % SERIES_COLORS.length]));
 
   const anyData = datasets.some((d) => d.data.some((v) => v !== null));
   $('tracking-empty').hidden = anyData;
