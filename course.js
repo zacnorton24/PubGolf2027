@@ -17,7 +17,8 @@ function backupLine(h) {
   return h.use_backup ? `↪ Moved here from ${h.name}` : `↪ If we can't get in: ${h.backup_name}`;
 }
 
-// Hole 4 order race: runner #n who finishes in place p takes 2(n−1)+p strokes.
+// Hole 4 order race: runner #n who finishes in place p takes (n−1)+p strokes,
+// so each runner number down the order adds one stroke.
 function raceTableHtml() {
   const racing = state.teams.filter((t) => !t.reserve);
   const teams = Math.max(2, racing.length);
@@ -25,7 +26,7 @@ function raceTableHtml() {
   const place = (n) => n + (n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th');
   const cols = Array.from({ length: teams }, (_, i) => i + 1);
   const rows = Array.from({ length: runners }, (_, i) => i + 1).map((o) =>
-    `<tr><th scope="row">Runner #${o}</th>${cols.map((p) => `<td>${2 * (o - 1) + p}</td>`).join('')}</tr>`).join('');
+    `<tr><th scope="row">Runner #${o}</th>${cols.map((p) => `<td>${o - 1 + p}</td>`).join('')}</tr>`).join('');
   return `
     <div class="race-table-wrap">
       <div class="race-table-title">Hole ${RACE_HOLE} strokes · finishing place</div>
