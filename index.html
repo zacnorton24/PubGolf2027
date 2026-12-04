@@ -5,6 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
 <title>⛳ Greenville Pub Golf 2026</title>
 <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.css">
 <link rel="stylesheet" href="styles.css">
 </head>
 <body>
@@ -108,7 +109,7 @@
     <div class="section-title">Manage Teams</div>
     <span class="save-status" id="manage-status"></span>
   </div>
-  <p class="hint">Rename or recolour teams. Put any player on any team, or on "No team". A player's scores move with them. Changes go live immediately.</p>
+  <p class="hint">Rename or recolour teams. Put any player on any team, or on "No team". A player's scores move with them. Tap a player's picture to add or change their photo. Changes go live immediately.</p>
   <div id="manage"></div>
 </div>
 
@@ -242,6 +243,23 @@
   </div>
 </div>
 
+<!-- ══════════ PHOTO EDITOR (referee) ══════════ -->
+<div class="modal-overlay" id="photo-overlay">
+  <div class="modal photo-modal" role="dialog" aria-labelledby="photo-title">
+    <button class="modal-close" id="photo-close" aria-label="Close">✕</button>
+    <div class="modal-hole-tag">Player photo</div>
+    <div class="modal-title" id="photo-title"></div>
+    <label class="secondary-btn photo-pick">📷 Choose a photo<input type="file" id="photo-file" accept="image/*" hidden></label>
+    <div class="photo-crop" id="photo-crop" hidden><img id="photo-img" alt=""></div>
+    <p class="hint" id="photo-hint" hidden>Drag to move · pinch or scroll to zoom</p>
+    <div class="form-actions">
+      <button class="primary-btn" id="photo-save" disabled>Save photo</button>
+      <button class="secondary-btn" id="photo-remove">Remove photo</button>
+    </div>
+    <div class="login-error" id="photo-status"></div>
+  </div>
+</div>
+
 <button class="scroll-top" onclick="window.scrollTo({top:0,behavior:'smooth'})">↑</button>
 
 </div>
@@ -249,6 +267,7 @@
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.4/dist/umd/supabase.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/cropperjs/1.6.2/cropper.min.js"></script>
 <script src="config.js"></script>
 <script src="course.js"></script>
 <script src="app.js"></script>

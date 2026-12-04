@@ -604,7 +604,7 @@ function renderManage(force = false) {
   // Every player is their own person: one A–Z list, each with any team (or none).
   const players = [...state.players].sort((a, b) => a.name.localeCompare(b.name)).map((p) => `
     <div class="mg-player">
-      ${avatar(p, ' avatar-sm')}
+      <button class="mg-photo" data-photo="${p.id}" aria-label="Change photo for ${esc(p.name)}">${avatar(p, ' avatar-sm')}<span class="mg-photo-badge" aria-hidden="true">📷</span></button>
       <input class="field mg-player-name" data-player-name="${p.id}" value="${esc(p.name)}" aria-label="Player name">
       <select class="field mg-move" data-move="${p.id}" aria-label="Team for ${esc(p.name)}">${teamOptions(p.team_id)}</select>
       <button class="mg-remove" data-remove="${p.id}" aria-label="Remove ${esc(p.name)}">✕</button>
@@ -864,6 +864,8 @@ $('manage').addEventListener('change', (e) => {
 });
 
 $('manage').addEventListener('click', (e) => {
+  const photo = e.target.closest('[data-photo]');
+  if (photo) return openPhotoEditor(Number(photo.dataset.photo));
   const remove = e.target.closest('[data-remove]');
   if (remove) return removePlayer(Number(remove.dataset.remove));
   const add = e.target.closest('[data-add]');
@@ -1056,3 +1058,116 @@ $('tracking-back').addEventListener('click', () => {
   state.trackPlayer = null;
   renderTracking();
 });
+
+/* ── PLAYER PHOTOS (referee) ── */
+
+const PHOTO_BUCKET = 'player-photos';
+const PHOTO_SIZE = 320; // px, square; matches the photos already in assets/players
+let photoPlayer = null;
+let cropper = null;
+
+function openPhotoEditor(playerId) {
+  photoPlayer = state.players.find((p) => p.id === playerId);
+  if (!photoPlayer) return;
+  resetCropper();
+  $('photo-title').textContent = photoPlayer.name;
+  $('photo-status').textContent = '';
+  $('photo-file').value = '';
+  $('photo-crop').hidden = true;
+  $('photo-hint').hidden = true;
+  $('photo-save').disabled = true;
+  $('photo-remove').hidden = !photoPlayer.photo_url;
+  $('photo-overlay').classList.add('open');
+  document.body.style.overflow = 'hidden';
+}
+
+function closePhotoEditor() {
+  resetCropper();
+  photoPlayer = null;
+  $('photo-overlay').classList.remove('open');
+  document.body.style.overflow = '';
+}
+
+function resetCropper() {
+  if (cropper) { cropper.destroy(); cropper = null; }
+  const img = $('photo-img');
+  if (img.src.startsWith('blob:')) URL.revokeObjectURL(img.src);
+  img.removeAttribute('src');
+}
+
+$('photo-file').addEventListener('change', () => {
+  const file = $('photo-file').files[0];
+  if (!file || typeof Cropper === 'undefined') return;
+  resetCropper();
+  const img = $('photo-img');
+  img.onload = () => {
+    $('photo-crop').hidden = false;
+    $('photo-hint').hidden = false;
+    // Fixed circle; the photo moves and zooms underneath it.
+    cropper = new Cropper(img, {
+      aspectRatio: 1,
+      viewMode: 1,
+      dragMode: 'move',
+      autoCropArea: 0.85,
+      cropBoxMovable: false,
+      cropBoxResizable: false,
+      toggleDragModeOnDblclick: false,
+      guides: false,
+      center: false,
+      background: false,
+    });
+    $('photo-save').disabled = false;
+  };
+  img.src = URL.createObjectURL(file);
+});
+
+$('photo-save').addEventListener('click', async () => {
+  if (!cropper || !photoPlayer) return;
+  const player = photoPlayer;
+  $('photo-save').disabled = true;
+  $('photo-status').textContent = 'Uploading…';
+  const canvas = cropper.getCroppedCanvas({ width: PHOTO_SIZE, height: PHOTO_SIZE, fillColor: '#ffffff', imageSmoothingQuality: 'high' });
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/jpeg', 0.85));
+  // A new file name each time, so phones never show a cached old photo.
+  const path = `${player.id}-${Date.now()}.jpg`;
+  const up = await sb.storage.from(PHOTO_BUCKET).upload(path, blob, { contentType: 'image/jpeg', cacheControl: '31536000' });
+  if (up.error) return photoFailed();
+  const url = sb.storage.from(PHOTO_BUCKET).getPublicUrl(path).data.publicUrl;
+  const { error } = await sb.from('players').update({ photo_url: url }).eq('id', player.id);
+  if (error) return photoFailed();
+  removeStoredPhoto(player.photo_url);
+  setPlayerPhoto(player.id, url);
+  closePhotoEditor();
+  setManageStatus('Photo saved ✓');
+});
+
+$('photo-remove').addEventListener('click', async () => {
+  if (!photoPlayer || !confirm(`Remove ${photoPlayer.name}'s photo?`)) return;
+  const player = photoPlayer;
+  const { error } = await sb.from('players').update({ photo_url: null }).eq('id', player.id);
+  if (error) return photoFailed();
+  removeStoredPhoto(player.photo_url);
+  setPlayerPhoto(player.id, null);
+  closePhotoEditor();
+  setManageStatus('Photo removed ✓');
+});
+
+$('photo-close').addEventListener('click', closePhotoEditor);
+$('photo-overlay').addEventListener('click', (e) => { if (e.target === $('photo-overlay')) closePhotoEditor(); });
+
+function photoFailed() {
+  $('photo-status').textContent = 'Couldn\'t save the photo. Check your connection and try again.';
+  $('photo-save').disabled = !cropper;
+}
+
+function setPlayerPhoto(playerId, url) {
+  state.players = state.players.map((p) => (p.id === playerId ? { ...p, photo_url: url } : p));
+  renderAll();
+  renderManage(true);
+}
+
+// Only uploads live in the bucket; the original photos in assets/players are left alone.
+function removeStoredPhoto(url) {
+  const marker = `/object/public/${PHOTO_BUCKET}/`;
+  if (url && url.includes(marker)) sb.storage.from(PHOTO_BUCKET).remove([url.split(marker)[1]]);
+}
